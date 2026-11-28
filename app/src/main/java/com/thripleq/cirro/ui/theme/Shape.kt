@@ -1,5 +1,6 @@
 package com.thripleq.cirro.ui.theme
 
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
@@ -72,7 +73,10 @@ object CirroShape {
     val SheetRadius = 28.dp
 
     /** 内容圆角纸的**顶角**形状（只有上两角圆，下沿接屏底）。 */
-    val SheetTop = SmoothCornerShape(topStart = SheetRadius, topEnd = SheetRadius)
+    val SheetTop = SmoothCornerShape(
+        topStart = CornerSize(SheetRadius),
+        topEnd = CornerSize(SheetRadius),
+    )
 }
 
 /** M3 组件默认 shape 对齐本体系（Card/Button/TextField 等未显式指定 shape 时生效）。 */

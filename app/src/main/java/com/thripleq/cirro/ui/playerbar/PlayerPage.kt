@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
@@ -268,10 +269,10 @@ internal fun PlayerPage(
         waistCornerPx * squeezeT * (1f - breakT) + dockCornerPx * breakT,
     )
     val shellShape = SmoothCornerShape(
-        topStart = with(density) { topCornerPx.toDp() },
-        topEnd = with(density) { topCornerPx.toDp() },
-        bottomStart = with(density) { bottomCornerPx.toDp() },
-        bottomEnd = with(density) { bottomCornerPx.toDp() },
+        topStart = CornerSize(with(density) { topCornerPx.toDp() }),
+        topEnd = CornerSize(with(density) { topCornerPx.toDp() }),
+        bottomStart = CornerSize(with(density) { bottomCornerPx.toDp() }),
+        bottomEnd = CornerSize(with(density) { bottomCornerPx.toDp() }),
     )
     // 底色：扩展/挤腰段 = dock 色（气泡就是 dock 长出来的，贴合时零色差、不割裂）；
     // 「断开」段（缝开始打开的同一拍）才渐亮到 surfaceContainerHigh——卡片剥落的同时

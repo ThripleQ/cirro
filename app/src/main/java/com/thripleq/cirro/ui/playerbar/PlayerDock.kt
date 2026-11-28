@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -272,8 +273,8 @@ fun PlayerDock(
                     // 重建 clip outline + 重算阴影。量化后值相同的帧被 layer 的 diff 跳过。
                     val cornerPx = Motion.quantPx(density, basePx * cornerFrac + bumpPx * waistT)
                     this.shape = SmoothCornerShape(
-                        topStart = with(density) { cornerPx.toDp() },
-                        topEnd = with(density) { cornerPx.toDp() },
+                        topStart = CornerSize(with(density) { cornerPx.toDp() }),
+                        topEnd = CornerSize(with(density) { cornerPx.toDp() }),
                     )
                     clip = true
                     shadowElevation = Motion.quantPx(density, 2.dp.toPx() * (1f - t0))

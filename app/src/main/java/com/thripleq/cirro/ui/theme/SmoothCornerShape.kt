@@ -1,9 +1,11 @@
 package com.thripleq.cirro.ui.theme
 
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -19,6 +21,9 @@ const val DefaultCornerSmoothing = 0.8f
 
 /**
  * 连续圆角（continuous corner）—— iOS 图标 / 卡片那种「没有折痕」的圆角。
+ *
+ * 继承 [CornerBasedShape] 而不是自己实现 `Shape`：Material3 的 `Shapes` 五个槽位收的是
+ * `CornerBasedShape`，这样 [CirroShapes] 才能直接用它。
  *
  * ## 与 [androidx.compose.foundation.shape.RoundedCornerShape] 的差别
  *
@@ -38,6 +43,9 @@ const val DefaultCornerSmoothing = 0.8f
  * | topStart / topEnd / bottomEnd / bottomStart | 四角半径，语义与 `RoundedCornerShape` 完全一致（RTL 自动镜像） |
  * | smoothing | 0..1，越大曲率过渡越长、角越饱满；全站默认 [DefaultCornerSmoothing] |
  *
+ * 四角同半径时可直接用 `SmoothCornerShape(22.dp)`；只圆上两角时用
+ * `SmoothCornerShape(topStart = CornerSize(28.dp), topEnd = CornerSize(28.dp))`。
+ *
  * 半径超限（同一条边上两个角会相遇）时按边长等比收敛，与平台 `RoundedCornerShape`
  * 的钳制思路一致，不会画出越界或自交的路径。
  *
@@ -49,25 +57,42 @@ const val DefaultCornerSmoothing = 0.8f
  * 抗锯齿正常。
  */
 class SmoothCornerShape(
-    val topStart: Dp = 0.dp,
-    val topEnd: Dp = 0.dp,
-    val bottomEnd: Dp = 0.dp,
-    val bottomStart: Dp = 0.dp,
+    topStart: CornerSize = CornerSize(0.dp),
+    topEnd: CornerSize = CornerSize(0.dp),
+    bottomEnd: CornerSize = CornerSize(0.dp),
+    bottomStart: CornerSize = CornerSize(0.dp),
     val smoothing: Float = DefaultCornerSmoothing,
-) : Shape {
+) : CornerBasedShape(topStart, topEnd, bottomEnd, bottomStart) {
+
+    constructor(radius: Dp, smoothing: Float = DefaultCornerSmoothing) : this(
+        CornerSize(radius),
+        CornerSize(radius),
+        CornerSize(radius),
+        CornerSize(radius),
+        smoothing,
+    )
+
+    override fun copy(
+        topStart: CornerSize,
+        topEnd: CornerSize,
+        bottomEnd: CornerSize,
+        bottomStart: CornerSize,
+    ): CornerBasedShape = SmoothCornerShape(topStart, topEnd, bottomEnd, bottomStart, smoothing)
 
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
     ): Outline {
-        if (size.width <= 0f || size.height <= 0f) return Outline.Rectangle(size)
+        if (size.width <= 0f || size.height <= 0f) {
+            return Outline.Rectangle(Rect(0f, 0f, size.width, size.height))
+        }
 
         val s = smoothing.coerceIn(0f, 1f)
-        val start = with(density) { topStart.toPx() }
-        val end = with(density) { topEnd.toPx() }
-        val endBottom = with(density) { bottomEnd.toPx() }
-        val startBottom = with(density) { bottomStart.toPx() }
+        val start = topStart.toPx(size, density)
+        val end = topEnd.toPx(size, density)
+        val endBottom = bottomEnd.toPx(size, density)
+        val startBottom = bottomStart.toPx(size, density)
 
         // topStart/topEnd 是「书写方向」的角：RTL 时左右互换，与 RoundedCornerShape 一致。
         val rtl = layoutDirection == LayoutDirection.Rtl
@@ -76,7 +101,9 @@ class SmoothCornerShape(
         var br = if (rtl) startBottom else endBottom
         var bl = if (rtl) endBottom else startBottom
 
-        if (tl <= 0f && tr <= 0f && br <= 0f && bl <= 0f) return Outline.Rectangle(size)
+        if (tl <= 0f && tr <= 0f && br <= 0f && bl <= 0f) {
+            return Outline.Rectangle(Rect(0f, 0f, size.width, size.height))
+        }
 
         // 曲率要提前开始爬升，切点沿边外扩；再按半边长封顶（避免两角交叉）。
         val grow = 1f + TANGENT_GROWTH * s

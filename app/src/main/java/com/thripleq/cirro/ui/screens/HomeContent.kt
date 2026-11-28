@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -592,7 +593,10 @@ private fun KanadeCard(
                 // 托底，四角都得自己圆 —— 否则 overlay 里飞的那份是「上圆下直」。
                 .clip(
                     if (showTitleBar) {
-                        SmoothCornerShape(topStart = CardCoverRadius, topEnd = CardCoverRadius)
+                        SmoothCornerShape(
+                            topStart = CornerSize(CardCoverRadius),
+                            topEnd = CornerSize(CardCoverRadius),
+                        )
                     } else {
                         CirroShape.Card
                     },
