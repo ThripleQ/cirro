@@ -159,6 +159,10 @@ libnetease 以 `NE_USE_CURL=OFF` 编译，**不依赖 curl**。所有请求照�
 - **圆角与父级衔接**：圆角 = `min(令牌圆角 × cornerTaper(t), 当前短边 × 0.5)`。
   `t ≤ CornerHold` 期间完全不收敛 ⇒ p=0 与父级卡片真圆角逐像素吻合；钳制项镜像平台行为，
   任何尺寸的起点卡片都不会被画成药丸，也不会在末段「啪」地变方。
+- **圆角是连续曲率**：所有装饰性容器的形状是 `ui/theme/SmoothCornerShape.kt` 的
+  `SmoothCornerShape`（超椭圆，曲率在直边与角之间平滑过渡），令牌与上面这些动态插值
+  同源；`smoothing = 0` 时逐像素退回正圆弧。上面那条 clamp 公式不变 —— 它管的是**半径**，
+  连续圆角只改半径以内的曲线形状。
 - **统一动效令牌**：`ui/theme/Motion.kt` 是壳与 dock **共用**的「时长 + 曲线 + 形状」唯一来源
   （Material3 Emphasized 家族：展开用减速、收起用 Emphasized 保证末段停稳）。
   dock 的 spring 与浮层显隐时长也改为读此处；**dock 的细胞分裂几何刻意未动**——它在分裂点

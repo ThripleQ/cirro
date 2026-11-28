@@ -5,6 +5,7 @@ package com.thripleq.cirro.ui.playerbar
 import androidx.media3.common.util.UnstableApi
 import com.thripleq.cirro.ui.theme.Motion
 import com.thripleq.cirro.ui.theme.CirroShape
+import com.thripleq.cirro.ui.theme.SmoothCornerShape
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -40,7 +41,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -271,7 +271,7 @@ fun PlayerDock(
                     // 量化见 [Motion.QuantStepDp]：圆角/投影逐帧连续变化会让这一层每帧
                     // 重建 clip outline + 重算阴影。量化后值相同的帧被 layer 的 diff 跳过。
                     val cornerPx = Motion.quantPx(density, basePx * cornerFrac + bumpPx * waistT)
-                    this.shape = RoundedCornerShape(
+                    this.shape = SmoothCornerShape(
                         topStart = with(density) { cornerPx.toDp() },
                         topEnd = with(density) { cornerPx.toDp() },
                     )
