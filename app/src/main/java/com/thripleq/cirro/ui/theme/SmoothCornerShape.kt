@@ -6,7 +6,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -81,25 +80,24 @@ class SmoothCornerShape(
 
     override fun createOutline(
         size: Size,
+        topStart: Float,
+        topEnd: Float,
+        bottomEnd: Float,
+        bottomStart: Float,
         layoutDirection: LayoutDirection,
-        density: Density,
     ): Outline {
         if (size.width <= 0f || size.height <= 0f) {
             return Outline.Rectangle(Rect(0f, 0f, size.width, size.height))
         }
 
         val s = smoothing.coerceIn(0f, 1f)
-        val start = topStart.toPx(size, density)
-        val end = topEnd.toPx(size, density)
-        val endBottom = bottomEnd.toPx(size, density)
-        val startBottom = bottomStart.toPx(size, density)
 
         // topStart/topEnd 是「书写方向」的角：RTL 时左右互换，与 RoundedCornerShape 一致。
         val rtl = layoutDirection == LayoutDirection.Rtl
-        var tl = if (rtl) end else start
-        var tr = if (rtl) start else end
-        var br = if (rtl) startBottom else endBottom
-        var bl = if (rtl) endBottom else startBottom
+        var tl = if (rtl) topEnd else topStart
+        var tr = if (rtl) topStart else topEnd
+        var br = if (rtl) bottomStart else bottomEnd
+        var bl = if (rtl) bottomEnd else bottomStart
 
         if (tl <= 0f && tr <= 0f && br <= 0f && bl <= 0f) {
             return Outline.Rectangle(Rect(0f, 0f, size.width, size.height))
