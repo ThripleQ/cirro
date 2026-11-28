@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -74,6 +73,7 @@ import com.thripleq.cirro.ui.profile.TrackListUiState
 import com.thripleq.cirro.ui.profile.TrackListViewModel
 import com.thripleq.cirro.ui.profile.TrackSort
 import com.thripleq.cirro.ui.theme.CirroShape
+import com.thripleq.cirro.ui.theme.SmoothCornerShape
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -344,7 +344,7 @@ fun TrackListScreen(
             // （见 [BackdropHeight]），只裁面不铺底，切口里透出的就是亮紫/亮棕的封面色，
             // 看着像在面板底边抠了两个洞 —— 那是**缺一层底**，不是形状做不了。
             // 现在把它补上（见 stickyHeader 里那层 `surface`），四角圆角自然成立。
-            val playAllShape = remember { RoundedCornerShape(TrackListMetrics.SheetCorner) }
+            val playAllShape = remember { SmoothCornerShape(TrackListMetrics.SheetCorner) }
             // 面板（「播放全部」行）**上沿在根坐标系里的 y** —— 封面糊底到这条线为止。
             //
             // 为什么要回传坐标（2026-10-03）：糊底整块垫在壳子里、铺 [BackdropHeight]，

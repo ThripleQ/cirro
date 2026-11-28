@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
@@ -28,6 +27,7 @@ import coil.request.ImageRequest
 import com.thripleq.cirro.ui.components.ShimmerImagePlaceholder
 import com.thripleq.cirro.ui.components.coverSizedUrl
 import com.thripleq.cirro.ui.theme.CirroFade
+import com.thripleq.cirro.ui.theme.SmoothCornerShape
 import kotlin.math.roundToInt
 
 /**
@@ -58,7 +58,7 @@ internal fun CoverArt(
     Box(
         modifier = modifier
             .size(dim)
-            .clip(RoundedCornerShape(corner)),
+            .clip(SmoothCornerShape(corner)),
         contentAlignment = Alignment.Center,
     ) {
         val coverUrl = state.coverUrl

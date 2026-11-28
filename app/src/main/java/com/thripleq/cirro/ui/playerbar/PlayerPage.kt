@@ -4,6 +4,7 @@ import android.provider.Settings
 import com.thripleq.cirro.ui.theme.Motion
 import com.thripleq.cirro.ui.theme.CirroFade
 import com.thripleq.cirro.ui.theme.CirroShape
+import com.thripleq.cirro.ui.theme.SmoothCornerShape
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
@@ -267,7 +267,7 @@ internal fun PlayerPage(
         density,
         waistCornerPx * squeezeT * (1f - breakT) + dockCornerPx * breakT,
     )
-    val shellShape = RoundedCornerShape(
+    val shellShape = SmoothCornerShape(
         topStart = with(density) { topCornerPx.toDp() },
         topEnd = with(density) { topCornerPx.toDp() },
         bottomStart = with(density) { bottomCornerPx.toDp() },

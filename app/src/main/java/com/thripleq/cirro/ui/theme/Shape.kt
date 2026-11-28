@@ -12,6 +12,11 @@ import androidx.compose.ui.unit.dp
  * 内容卡 16dp 是胶囊的次级尺度；再递减到 Chip 8dp。
  * 功能性细条（进度条/滑块轨道）用 2dp，不参与装饰体系。
  *
+ * 曲率：所有装饰性容器都用 [SmoothCornerShape]（连续圆角 —— 曲率在直边与角之间平滑
+ * 过渡，而不是正圆弧那种在切点突变的"硬棱"，见该类文档）。[Track] / [Badge] / [Pill]
+ * 是功能性细条或半圆，保持正圆弧。想让全站更"方"或更"圆"，改 [DefaultCornerSmoothing]
+ * 一处即可。
+ *
  * | Token     | 值  | 用途                                    |
  * |-----------|-----|-----------------------------------------|
  * | Capsule   | 22  | dock 浮岛、全屏大封面 —— 品牌圆角       |
@@ -21,14 +26,16 @@ import androidx.compose.ui.unit.dp
  * | Track     | 2   | 进度/滑块等功能性细圆角                 |
  * | SheetTop  | 28  | 页面内容圆角纸的顶角（上两角）           |
  *
- * 使用约定：新代码禁止再写裸 `RoundedCornerShape(<magic>.dp)`（动态插值与
- * 仅顶/底角场景除外），一律引用本 token，保证全局可一处调形。
+ * 使用约定：新代码禁止再写裸 `RoundedCornerShape(<magic>.dp)` / `SmoothCornerShape(<magic>.dp)`
+ * （动态插值与仅顶/底角场景除外），一律引用本 token，保证全局可一处调形。
  */
 object CirroShape {
-    val Capsule = RoundedCornerShape(22.dp)
-    val Card = RoundedCornerShape(16.dp)
-    val CardSmall = RoundedCornerShape(12.dp)
-    val Chip = RoundedCornerShape(8.dp)
+    val Capsule = SmoothCornerShape(22.dp)
+    val Card = SmoothCornerShape(16.dp)
+    val CardSmall = SmoothCornerShape(12.dp)
+    val Chip = SmoothCornerShape(8.dp)
+
+    /** 进度条 / 滑块轨道 / 分隔细条：宽度只有几 dp，连续曲率肉眼无差，保持正圆弧。 */
     val Track = RoundedCornerShape(2.dp)
 
     /**
@@ -65,7 +72,7 @@ object CirroShape {
     val SheetRadius = 28.dp
 
     /** 内容圆角纸的**顶角**形状（只有上两角圆，下沿接屏底）。 */
-    val SheetTop = RoundedCornerShape(topStart = SheetRadius, topEnd = SheetRadius)
+    val SheetTop = SmoothCornerShape(topStart = SheetRadius, topEnd = SheetRadius)
 }
 
 /** M3 组件默认 shape 对齐本体系（Card/Button/TextField 等未显式指定 shape 时生效）。 */

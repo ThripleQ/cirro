@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
@@ -58,6 +57,7 @@ import androidx.compose.ui.util.lerp
 import com.thripleq.cirro.ui.theme.Motion
 import com.thripleq.cirro.ui.theme.CirroFade
 import com.thripleq.cirro.ui.theme.CirroInk
+import com.thripleq.cirro.ui.theme.SmoothCornerShape
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
@@ -422,7 +422,7 @@ fun ExpandableShell(
                 .then(
                     if (!settled.value || closing) {
                         Modifier.graphicsLayer {
-                            shape = RoundedCornerShape(cornerAt(progressAnim.value).toDp())
+                            shape = SmoothCornerShape(cornerAt(progressAnim.value).toDp())
                             clip = true
                             // 投影随展开渐升（0→2dp）：小卡片几乎贴着页面，全屏面板浮起——
                             // 「升起」不只是暗度，还有影子长高。
@@ -559,7 +559,7 @@ fun ExpandableShell(
                         // 圆角**单独一层、且不含 alpha / 模糊**：图层尺寸逐帧动画时，`alpha`（或
                         // `renderEffect`）与 `shape/clip` 同层会丢掉该层的 clip outline、四角变方、
                         // 出现缺角。拆开后该层无 alpha/effect，圆角在整段动画里都保留。
-                        .clip(RoundedCornerShape(heroCornerDp))
+                        .clip(SmoothCornerShape(heroCornerDp))
                         // 透明度 + 运行时模糊放圆角层**内部**：模糊结果被外层圆角裁掉，于是"失焦"
                         // 不会把四角糊成直角。半径按进度两端为 0、中段最强，< 0.5px 即摘掉 effect——
                         // "图层最满屏"的那几帧并不糊，规避整屏逐帧模糊开销。

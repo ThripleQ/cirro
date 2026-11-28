@@ -28,6 +28,7 @@ package com.thripleq.cirro.ui.playerbar
  */
 import androidx.media3.common.util.UnstableApi
 import com.thripleq.cirro.ui.theme.Motion
+import com.thripleq.cirro.ui.theme.SmoothCornerShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,7 +49,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -368,7 +368,7 @@ internal fun PlayerPageContent(
                     Box(
                         modifier = Modifier
                             .size(coverDim)
-                            .clip(RoundedCornerShape(coverCorner))
+                            .clip(SmoothCornerShape(coverCorner))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
