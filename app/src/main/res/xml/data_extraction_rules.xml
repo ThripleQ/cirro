@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ 的备份/换机规则。
+
+  与 backup_rules.xml 同一口径：登录凭证（filesDir/netease_cookies.json）既不上云，
+  也不参与设备间迁移 —— 它等价于账号密码，换机后重新登录即可。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="netease_cookies.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="netease_cookies.json" />
+    </device-transfer>
+</data-extraction-rules>

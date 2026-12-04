@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 11 及以下的自动备份规则。
+
+  登录凭证（filesDir/netease_cookies.json）不进云备份：它等价于账号密码，
+  不该跟着 Google 账号上传。换机恢复后需要重新登录一次，这是有意为之。
+  规则文件与 data_extraction_rules.xml 保持一致，两处都要改。
+-->
+<full-backup-content>
+    <exclude domain="file" path="netease_cookies.json" />
+</full-backup-content>
