@@ -68,7 +68,12 @@ fun UpdatePromptHost(
 
     AlertDialog(
         onDismissRequest = { dismiss() },
-        title = { Text("发现新版本 v${release.versionName}") },
+        title = {
+            Text(
+                "发现新版本 v${release.versionName}" +
+                    if (release.prerelease) "（测试版）" else "",
+            )
+        },
         text = {
             Column {
                 Text(

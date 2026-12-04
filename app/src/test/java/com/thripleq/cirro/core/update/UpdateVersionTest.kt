@@ -42,6 +42,17 @@ class UpdateVersionTest {
     }
 
     @Test
+    fun `prerelease identifiers compare numerically`() {
+        // 字符串比较会把 beta.10 判成小于 beta.2；beta 频道连续发版时顺序会错。
+        assertThat(compareVersions("0.4.7-beta.2", "0.4.7-beta.10")).isLessThan(0)
+        assertThat(compareVersions("0.4.7-beta.10", "0.4.7-beta.2")).isGreaterThan(0)
+        assertThat(compareVersions("0.4.7-beta", "0.4.7-beta.1")).isLessThan(0)
+        assertThat(compareVersions("0.4.7-beta.1", "0.4.7-beta")).isGreaterThan(0)
+        // 数字段小于字母段（semver 规则），保证 beta.1 < rc.1。
+        assertThat(compareVersions("0.4.7-1", "0.4.7-rc.1")).isLessThan(0)
+    }
+
+    @Test
     fun `build metadata does not affect order`() {
         assertThat(compareVersions("0.4.0+build7", "0.4.0")).isEqualTo(0)
     }

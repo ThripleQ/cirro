@@ -126,6 +126,8 @@ internal fun SettingsScreen(
 
     // 自更新状态机在进程级单例里（[UpdateManager]），设置页只负责展示与转发动作。
     val updateState by UpdateManager.state.collectAsStateWithLifecycle()
+    // 测试版频道开关：切换后 UpdateManager 会立刻按新频道重查一次。
+    var betaUpdates by remember { mutableStateOf(UpdateManager.isBetaEnabled(context)) }
     // 「需要允许安装未知应用」这类一次性提示：状态机不关心 UI 文案，放在页面里。
     var installHint by remember { mutableStateOf<String?>(null) }
 
@@ -282,6 +284,18 @@ internal fun SettingsScreen(
                         color = MaterialTheme.colorScheme.outlineVariant,
                     )
                     UpdateRow(state = updateState, onClick = ::onUpdateRowClick)
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    SettingsSwitchRow(
+                        label = "接收测试版更新",
+                        checked = betaUpdates,
+                        onCheckedChange = { enabled ->
+                            betaUpdates = enabled
+                            UpdateManager.setBetaEnabled(context, enabled)
+                        },
+                    )
                 }
             }
             if (updateState.latestRelease != null) {
@@ -291,13 +305,15 @@ internal fun SettingsScreen(
                         installHint = installHint,
                         onDownload = { UpdateManager.download(context) },
                         onInstall = ::installUpdate,
+                        onCancel = { UpdateManager.cancelDownload() },
                     )
                 }
             }
             item(key = "update_note") {
                 SettingsNote(
                     "新版来自 GitHub Releases。下载后会先核对包名、版本号与签名，" +
-                        "再由系统安装器确认安装；应用数据会保留。",
+                        "再由系统安装器确认安装；应用数据会保留。" +
+                        "测试版是带 -beta 标记的预发布版本，可能不稳定；关闭后只接收正式版。",
                 )
             }
             item(key = "credit") {
@@ -586,7 +602,8 @@ private fun UpdateRow(state: UpdateManager.State, onClick: () -> Unit) {
         is UpdateManager.State.Checking -> "检查中…" to MaterialTheme.colorScheme.onSurfaceVariant
         is UpdateManager.State.UpToDate -> "已是最新" to MaterialTheme.colorScheme.onSurfaceVariant
         is UpdateManager.State.Available ->
-            "v${state.release.versionName}" to MaterialTheme.colorScheme.primary
+            (if (state.release.prerelease) "v${state.release.versionName} · Beta"
+            else "v${state.release.versionName}") to MaterialTheme.colorScheme.primary
         is UpdateManager.State.Downloading ->
             "下载中 ${(state.progress * 100).toInt()}%" to MaterialTheme.colorScheme.primary
         is UpdateManager.State.Ready -> "待安装" to MaterialTheme.colorScheme.primary
@@ -626,6 +643,7 @@ private fun UpdateDetailCard(
     installHint: String?,
     onDownload: () -> Unit,
     onInstall: () -> Unit,
+    onCancel: () -> Unit,
 ) {
     val release = state.latestRelease ?: return
     Column(
@@ -637,7 +655,7 @@ private fun UpdateDetailCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "新版本 v${release.versionName}",
+                text = "新版本 v${release.versionName}${if (release.prerelease) "（测试版）" else ""}",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -688,6 +706,8 @@ private fun UpdateDetailCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(8.dp))
+                UpdateActionRow(label = "取消下载", onClick = onCancel)
             }
             is UpdateManager.State.Ready -> {
                 Text(

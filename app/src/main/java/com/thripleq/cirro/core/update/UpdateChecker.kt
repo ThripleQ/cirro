@@ -41,6 +41,13 @@ internal object UpdateChecker {
     private const val API_LATEST =
         "https://api.github.com/repos/thripleq/cirro/releases/latest"
 
+    /**
+     * 测试版频道用列表接口：`/releases/latest` 明确排除 prerelease，拿不到 beta 包。
+     * `per_page=30` 足够覆盖「最近几个稳定版 + 几个测试版」，一次请求就能按版本号挑最高。
+     */
+    private const val API_RELEASES =
+        "https://api.github.com/repos/thripleq/cirro/releases?per_page=30"
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -54,22 +61,27 @@ internal object UpdateChecker {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    suspend fun fetchLatest(): UpdateRelease = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(API_LATEST)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            // GitHub API 对 User-Agent 是硬性要求，缺了直接 403。
-            .header("User-Agent", "Cirro/${BuildConfig.VERSION_NAME}")
-            .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("GitHub 返回 HTTP ${response.code}")
+    suspend fun fetchLatest(channel: UpdateChannel = UpdateChannel.STABLE): UpdateRelease =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(if (channel == UpdateChannel.BETA) API_RELEASES else API_LATEST)
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28")
+                // GitHub API 对 User-Agent 是硬性要求，缺了直接 403。
+                .header("User-Agent", "Cirro/${BuildConfig.VERSION_NAME}")
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("GitHub 返回 HTTP ${response.code}")
+                }
+                val body = response.body.string()
+                val release = when (channel) {
+                    UpdateChannel.STABLE -> parseRelease(body)
+                    UpdateChannel.BETA -> parseBestRelease(body, channel)
+                }
+                release ?: throw IOException("发布页里没有找到 APK")
             }
-            parseRelease(response.body.string())
-                ?: throw IOException("发布页里没有找到 APK")
         }
-    }
 
     /**
      * 下载到 `cacheDir/updates/`。[onProgress] 在 IO 线程上被调（节流到约 120ms 一次），

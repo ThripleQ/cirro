@@ -45,6 +45,42 @@ class ReleaseParsingTest {
     }
 
     @Test
+    fun `beta channel picks the highest prerelease while stable skips them`() {
+        val json = """
+            [
+              {"tag_name":"v0.4.6","prerelease":false,"body":"stable",
+               "assets":[{"name":"cirro-v0.4.6.apk","size":10,"browser_download_url":"https://example.com/stable.apk"}]},
+              {"tag_name":"v0.4.7-beta.1","prerelease":true,"body":"beta1",
+               "assets":[{"name":"cirro-v0.4.7-beta.1.apk","size":11,"browser_download_url":"https://example.com/b1.apk"}]},
+              {"tag_name":"v0.4.7-beta.2","prerelease":true,"body":"beta2",
+               "assets":[{"name":"cirro-v0.4.7-beta.2.apk","size":12,"browser_download_url":"https://example.com/b2.apk"}]},
+              {"tag_name":"v0.5.0","draft":true,
+               "assets":[{"name":"draft.apk","browser_download_url":"https://example.com/d.apk"}]}
+            ]
+        """.trimIndent()
+
+        val beta = parseBestRelease(json, UpdateChannel.BETA)
+        assertThat(beta).isNotNull()
+        assertThat(beta!!.versionName).isEqualTo("0.4.7-beta.2")
+        assertThat(beta.prerelease).isTrue()
+        assertThat(beta.apkUrl).isEqualTo("https://example.com/b2.apk")
+
+        val stable = parseBestRelease(json, UpdateChannel.STABLE)
+        assertThat(stable).isNotNull()
+        assertThat(stable!!.versionName).isEqualTo("0.4.6")
+        assertThat(stable.prerelease).isFalse()
+    }
+
+    @Test
+    fun `stable channel finds nothing when only prereleases exist`() {
+        val json = """[{"tag_name":"v0.4.7-beta.1","prerelease":true,
+            "assets":[{"name":"a.apk","browser_download_url":"https://example.com/a.apk"}]}]"""
+        assertThat(parseBestRelease(json, UpdateChannel.STABLE)).isNull()
+        assertThat(parseBestRelease(json, UpdateChannel.BETA)?.versionName)
+            .isEqualTo("0.4.7-beta.1")
+    }
+
+    @Test
     fun `no apk asset means no update`() {
         val json = """{"tag_name":"v0.3.5","assets":[{"name":"source.zip","browser_download_url":"https://example.com/s.zip"}]}"""
         assertThat(parseRelease(json)).isNull()

@@ -80,6 +80,34 @@ internal object UpdateManager {
 
     fun isPromptEligible(): Boolean = promptEligible
 
+    /** 设置页的开关初值。 */
+    fun isBetaEnabled(context: Context): Boolean = UpdatePreferences(context).betaEnabled()
+
+    /**
+     * 切换测试版频道并立即重查。
+     *
+     * - 正在下载/已下载待装时不动：包里已是用户当前选择的结果，切换只影响下一次检查；
+     * - 正在检查时取消那一次（它查的是旧频道），再按新频道重来。
+     */
+    fun setBetaEnabled(context: Context, enabled: Boolean) {
+        val app = context.applicationContext
+        val prefs = UpdatePreferences(app)
+        if (prefs.betaEnabled() == enabled) return
+        prefs.setBetaEnabled(enabled)
+        synchronized(lock) {
+            when (_state.value) {
+                is State.Downloading, is State.Ready -> return
+                is State.Checking -> {
+                    job?.cancel()
+                    job = null
+                    _state.value = State.Idle
+                }
+                else -> Unit
+            }
+        }
+        check(app, prompt = false)
+    }
+
     /** 正在下载或已下载待装时不打断那两个状态。 */
     private fun check(context: Context, prompt: Boolean) {
         val app = context.applicationContext
@@ -91,7 +119,12 @@ internal object UpdateManager {
             _state.value = State.Checking
             job = scope.launch {
                 try {
-                    val release = UpdateChecker.fetchLatest()
+                    val channel = if (UpdatePreferences(app).betaEnabled()) {
+                        UpdateChannel.BETA
+                    } else {
+                        UpdateChannel.STABLE
+                    }
+                    val release = UpdateChecker.fetchLatest(channel)
                     // 只记录成功的检查：GitHub 国内时好时坏，失败不该把下一次尝试压 24h。
                     UpdatePreferences(app).markChecked()
                     _state.value = if (
@@ -125,8 +158,15 @@ internal object UpdateManager {
             job = scope.launch {
                 try {
                     val file = UpdateChecker.download(app, release) { progress, downloaded ->
-                        _state.value = State.Downloading(release, progress, downloaded)
+                        // 取消后 job 已非 active：迟到的进度回调不能把状态又拽回 Downloading。
+                        synchronized(lock) {
+                            if (job?.isActive == true) {
+                                _state.value = State.Downloading(release, progress, downloaded)
+                            }
+                        }
                     }
+                    // 取消恰好发生在下载刚结束的瞬间：不要再把状态推进到 Ready。
+                    if (job?.isActive != true) return@launch
                     val problem = UpdateChecker.verify(app, file)
                     _state.value = if (problem == null) {
                         State.Ready(release, file)
@@ -140,6 +180,21 @@ internal object UpdateManager {
                     _state.value = State.Failed(e.message ?: "下载失败，请重试", release)
                 }
             }
+        }
+    }
+
+    /**
+     * 取消正在进行的下载，回到「发现新版本」状态。
+     *
+     * 已写入的部分文件由 [UpdateChecker.download] 自己在取消时删掉；这里只负责把状态
+     * 从 [State.Downloading] 退回 [State.Available]，让用户能重新点下载。
+     */
+    fun cancelDownload() {
+        synchronized(lock) {
+            val downloading = _state.value as? State.Downloading ?: return
+            job?.cancel()
+            job = null
+            _state.value = State.Available(downloading.release)
         }
     }
 
