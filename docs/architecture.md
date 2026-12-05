@@ -249,6 +249,8 @@ libnetease 以 `NE_USE_CURL=OFF` 编译，**不依赖 curl**。所有请求照�
 ## 七、持久化
 
 - Room(后续)：元数据（歌单、歌单曲目、歌词缓存、下载记录）。
+- **表结构导出**：`exportSchema = true` + KSP `room.schemaLocation`（`app/schemas/`），
+  每版迁移后的形状会落成 JSON；迁移测试与「ALTER TABLE 的列与实体是否一致」的评审以它为准。
 - Media3 `SimpleCache` 自带哈希索引 + `StandaloneDatabaseProvider` 落库，独立于应用 UI 数据。
 
 ## 八、构建 / 性能 / 诊断

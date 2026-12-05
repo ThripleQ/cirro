@@ -150,6 +150,13 @@ android {
     }
 }
 
+// Room 把每条迁移后的表结构导出成 app/schemas/<version>.json，CI 里随构建产物归档。
+// 有了它才能写迁移测试（MigrationTestHelper 拿它当基准），也才能在评审里看出
+// 「ALTER TABLE 写的列与实体是否一致」。
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)

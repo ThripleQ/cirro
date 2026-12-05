@@ -9,7 +9,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [CollectionEntity::class, CollectionTrackEntity::class],
     version = 3,
-    exportSchema = false,
+    // 导出每版表结构（app/schemas/*.json）：迁移测试与「代码与真实表是否一致」的
+    // 校验都靠它。目录由 KSP 的 room.schemaLocation 指定，见 app/build.gradle.kts。
+    exportSchema = true,
 )
 abstract class CirroDatabase : RoomDatabase() {
     abstract fun collectionDao(): CollectionDao

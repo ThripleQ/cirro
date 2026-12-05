@@ -39,12 +39,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.thripleq.cirro.ui.components.ArtistAvatarSize
+import com.thripleq.cirro.ui.components.CirroArt
 import com.thripleq.cirro.ui.components.CirroEmptyState
 import com.thripleq.cirro.ui.components.CirroErrorState
 import com.thripleq.cirro.ui.components.CirroLoadMoreFailed
@@ -67,6 +69,35 @@ private val TAB_LABELS = listOf(
     SearchTab.ALBUMS to "专辑",
     SearchTab.ARTISTS to "歌手",
 )
+
+/**
+ * 带「点击起点矩形」的媒体行：打开详情页时要拿到这一行的窗口矩形，做「从被点的卡片
+ * 长出来」的浮现动画。四个 tab 本来各抄一遍 `rect + onGloballyPositioned`，细节一旦
+ * 走样，动画起点就会跳。这里只收拢矩形这件事，其余样式仍透传给 [CirroMediaRow]
+ * 的默认值 —— 默认值为空时代入与 [CirroMediaRow] 相同的那一份，避免两处漂移。
+ */
+@Composable
+private fun RectMediaRow(
+    title: String,
+    coverUrl: String?,
+    onClick: (Rect) -> Unit,
+    subtitle: String? = null,
+    coverShape: Shape? = null,
+    coverRequestSize: Int? = null,
+    coverModifier: Modifier = Modifier,
+) {
+    var rect by remember { mutableStateOf(Rect.Zero) }
+    CirroMediaRow(
+        title = title,
+        subtitle = subtitle,
+        coverUrl = coverUrl,
+        coverShape = coverShape ?: CirroShape.Chip,
+        coverRequestSize = coverRequestSize ?: CirroArt.RequestRow,
+        coverModifier = coverModifier,
+        onClick = { onClick(rect) },
+        modifier = Modifier.onGloballyPositioned { rect = it.boundsInWindow() },
+    )
+}
 
 @Composable
 internal fun ResultsContent(
@@ -224,8 +255,7 @@ private fun ResultList(
                 key = { _, p -> "p_${p.id}" },
                 contentType = { _, _ -> "playlist" },
             ) { _, p ->
-                var rect by remember { mutableStateOf(Rect.Zero) }
-                CirroMediaRow(
+                RectMediaRow(
                     title = p.name,
                     subtitle = mediaSubtitle(
                         "${p.trackCount}首",
@@ -233,8 +263,7 @@ private fun ResultList(
                         p.playCount,
                     ),
                     coverUrl = p.coverUrl,
-                    onClick = { onOpenTracks("playlist", p.id, p.name, rect) },
-                    modifier = Modifier.onGloballyPositioned { rect = it.boundsInWindow() },
+                    onClick = { rect -> onOpenTracks("playlist", p.id, p.name, rect) },
                 )
             }
 
@@ -243,13 +272,11 @@ private fun ResultList(
                 key = { _, r -> "r_${r.id}" },
                 contentType = { _, _ -> "radio" },
             ) { _, r ->
-                var rect by remember { mutableStateOf(Rect.Zero) }
-                CirroMediaRow(
+                RectMediaRow(
                     title = r.name,
                     subtitle = mediaSubtitle("${r.programCount}个声音", r.djName, r.playCount),
                     coverUrl = r.coverUrl,
-                    onClick = { onOpenRadio(r.id, r.name, rect) },
-                    modifier = Modifier.onGloballyPositioned { rect = it.boundsInWindow() },
+                    onClick = { rect -> onOpenRadio(r.id, r.name, rect) },
                 )
             }
 
@@ -258,13 +285,11 @@ private fun ResultList(
                 key = { _, a -> "a_${a.id}" },
                 contentType = { _, _ -> "album" },
             ) { _, a ->
-                var rect by remember { mutableStateOf(Rect.Zero) }
-                CirroMediaRow(
+                RectMediaRow(
                     title = a.name,
                     subtitle = albumSubtitle(a),
                     coverUrl = a.coverUrl,
-                    onClick = { onOpenTracks("album", a.id, a.name, rect) },
-                    modifier = Modifier.onGloballyPositioned { rect = it.boundsInWindow() },
+                    onClick = { rect -> onOpenTracks("album", a.id, a.name, rect) },
                 )
             }
 
@@ -273,7 +298,6 @@ private fun ResultList(
                 key = { _, a -> "ar_${a.id}" },
                 contentType = { _, _ -> "artist" },
             ) { _, a ->
-                var rect by remember { mutableStateOf(Rect.Zero) }
                 val coverModifier = if (shared != null && avScope != null) {
                     with(shared) {
                         Modifier.sharedElement(
@@ -287,15 +311,14 @@ private fun ResultList(
                 } else {
                     Modifier
                 }
-                CirroMediaRow(
+                RectMediaRow(
                     title = a.name,
                     coverUrl = a.avatarUrl,
                     coverShape = CircleShape,
                     // 与歌手页头像同尺寸请求 → 共享 morph 命中同一张缓存图，不中途重解码。
                     coverRequestSize = ArtistAvatarSize,
                     coverModifier = coverModifier,
-                    onClick = { onOpenArtist(a.id, a.name, a.avatarUrl.orEmpty(), rect) },
-                    modifier = Modifier.onGloballyPositioned { rect = it.boundsInWindow() },
+                    onClick = { rect -> onOpenArtist(a.id, a.name, a.avatarUrl.orEmpty(), rect) },
                 )
             }
         }

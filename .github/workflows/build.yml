@@ -104,6 +104,15 @@ jobs:
             app/build/compose-metrics/
           if-no-files-found: warn
 
+      - name: Upload Room schemas
+        # Room 导出的每版表结构；迁移测试以后拿它当基准。
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-schemas
+          path: app/schemas/
+          if-no-files-found: warn
+
       - name: Build APKs
         # debug 包留着排障（日志全开、LeakCanary 在线）；日常装的是 release ——
         # debug 版 Compose 没优化、R8 没跑，滚动和转场明显更卡。
