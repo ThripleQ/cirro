@@ -236,4 +236,6 @@ dependencies {
 composeCompiler {
     reportsDestination = layout.buildDirectory.dir("compose-reports")
     metricsDestination = layout.buildDirectory.dir("compose-metrics")
+    // 白名单见文件头注释：只声明确实不可变的模型，抵消 List 字段造成的 unstable。
+    stabilityConfigurationFile.set(layout.projectDirectory.file("compose-stability.conf"))
 }

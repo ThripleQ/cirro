@@ -92,6 +92,18 @@ jobs:
           path: app/build/reports/lint-results-debug.*
           if-no-files-found: warn
 
+      - name: Upload Compose compiler reports
+        # 稳定性白名单（app/compose-stability.conf）改完要看这份报告确认效果：
+        # `compose-reports` 列出每个 composable 是否 skippable，`compose-metrics` 是原始指标。
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-reports
+          path: |
+            app/build/compose-reports/
+            app/build/compose-metrics/
+          if-no-files-found: warn
+
       - name: Build APKs
         # debug 包留着排障（日志全开、LeakCanary 在线）；日常装的是 release ——
         # debug 版 Compose 没优化、R8 没跑，滚动和转场明显更卡。
