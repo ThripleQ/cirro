@@ -26,6 +26,14 @@ val commitCount: Int = runCatching {
     }.standardOutput.asText.get().trim().toIntOrNull()
 }.getOrNull() ?: 1
 
+/**
+ * 版本名：CI 从 tag 传入（`-PversionName=0.4.8-beta.1`），本地构建退回最近一次发布的版本。
+ *
+ * 以前 tag 与这里各写一遍，忘了改一处就会发出「tag 叫 v0.4.7、装到手机上显示 0.4.6」的包
+ * （release workflow 只能 warning，拦不住）。现在唯一事实源是 tag。
+ */
+val versionNameOverride: String = providers.gradleProperty("versionName").getOrElse("0.4.7")
+
 android {
     compileSdk = libs.versions.compileSdk.get().toInt()
     namespace = "com.thripleq.cirro"
@@ -45,7 +53,7 @@ android {
         // 可以互相覆盖」正是仓库里那份 keystore 的意义（见 [signingConfigs]）。
         // 拿不到 git（源码包 / PATH 里没有）就退回 1，别让构建挂掉。
         versionCode = commitCount
-        versionName = "0.4.7"
+        versionName = versionNameOverride
         vectorDrawables.useSupportLibrary = true
 
         // libnetease is compiled without curl; the app installs an OkHttp
@@ -172,7 +180,6 @@ dependencies {
     // media playback (Media3)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
-    implementation(libs.androidx.media3.ui)
 
     // networking — the Kotlin/OkHttp layer that replaces libnetease's curl
     implementation(libs.okhttp)

@@ -270,6 +270,8 @@ libnetease 以 `NE_USE_CURL=OFF` 编译，**不依赖 curl**。所有请求照�
   `cirro-release` artifact（7 天过期、下载要登录）+ 测试报告；**`release.yml`**（push `v*` tag 或手动）
   只出 release 包，挂成 `cirro-<tag>.apk` 到 **GitHub Release**（免登录、永久）。
   release 包**已带签名**（复用仓库里的 `app/debug.keystore`，故意同证书 ⇒ 与本机自建的包可互相覆盖安装）。
+  tag 是版本号的唯一事实源：`release.yml` 把 tag 后缀作为 `-PversionName` 传给 Gradle，
+  `build.gradle.kts` 不再手写 versionName（本地构建退回最近一次发布版）。
 - **应用内更新**（`core/update/`）：稳定版走 `releases/latest`；设置页打开「接收测试版更新」后改为
   拉 `releases` 列表，把 GitHub 的 prerelease 一起按版本号比较（`0.4.7-beta.1` > `0.4.6`，
   同版本下正式版 > 测试版）。下载可取消；安装前核对包名、versionCode 与签名。登录凭证

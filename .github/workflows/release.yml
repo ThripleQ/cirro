@@ -53,16 +53,11 @@ jobs:
           fi
           [ -n "$TAG" ] || { echo "::error::拿不到 tag 名"; exit 1; }
 
-          # `|| true` 不能省：pipefail 下 grep 无匹配会让这行直接退出，
-          # 下面的友好报错就永远走不到，只剩一句没头没尾的 exit 1。
-          VNAME="$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1 || true)"
-          [ -n "$VNAME" ] || { echo "::error::没从 app/build.gradle.kts 读到 versionName"; exit 1; }
-
-          # 只告警不失败：tag 允许带后缀（v0.1.0-beta.1 的 versionName 仍是 0.1.0），
-          # 但版本号和 tag 对不上通常意味着忘记改 build.gradle.kts，提醒一句。
-          if [ "${TAG#v}" != "$VNAME" ]; then
-            echo "::warning::tag($TAG) 与 versionName($VNAME) 不一致，确认是否有意为之"
-          fi
+          # 版本名直接取 tag 后缀（v0.4.8-beta.1 → 0.4.8-beta.1），再作为 -PversionName
+          # 传给 Gradle。tag 是唯一事实源 —— 不再从 build.gradle.kts 里读、也不再比对，
+          # 从根上避免「tag 与包内版本各写一遍、忘改一处」。
+          VNAME="${TAG#v}"
+          [ -n "$VNAME" ] || { echo "::error::tag 里没有版本号"; exit 1; }
 
           {
             echo "tag=$TAG"
@@ -121,7 +116,7 @@ jobs:
       - name: Build release APK
         # 只出 release：发布页上放 debug 包会让人装错（Compose 没优化、R8 没跑，
         # 滚动和转场明显更卡）。要 debug 包去 build.yml 的 artifact 取。
-        run: ./gradlew assembleRelease --stacktrace
+        run: ./gradlew assembleRelease -PversionName="${{ steps.meta.outputs.version }}" --stacktrace
 
       - name: Verify and stage APK
         # 签名校验这步不能省：release 复用仓库里的 debug.keystore（见
