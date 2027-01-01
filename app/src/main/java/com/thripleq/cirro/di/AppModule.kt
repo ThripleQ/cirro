@@ -46,6 +46,7 @@ object AppModule {
                 CirroDatabase.MIGRATION_1_2,
                 CirroDatabase.MIGRATION_2_3,
                 CirroDatabase.MIGRATION_3_4,
+                CirroDatabase.MIGRATION_4_5,
             )
             .build()
 

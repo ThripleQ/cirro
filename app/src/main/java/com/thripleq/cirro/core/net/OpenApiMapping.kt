@@ -109,3 +109,83 @@ private fun longField(o: JSONObject, key: String, default: Long): Long = when (v
 
 private fun textField(o: JSONObject, key: String): String =
     o.optString(key).trim().takeIf { it.isNotEmpty() && it != "null" && it != "undefined" } ?: ""
+
+/**
+ * OpenAPI 的 `songFee=0` 是否需要用经典接口再核一次。
+ *
+ * 实测 `孩子 (Live)`（originalId 536937393）：经典 `fee=1`（VIP），但 OpenAPI 的
+ * `song/detail/get/v2` 与搜索都返回 `songFee=0`，且 `vipFlag/vipPlayFlag/payPlayFlag`
+ * 全是 false、`visible=false`、`payed.singlePayed=1`。对这类不可见/已购曲目 OpenAPI
+ * 会丢掉付费档位；只信任它会把 VIP/PAY 标整枚丢掉。其余字段（`visible=true` 且无
+ * payed）的正常免费歌不做额外请求。
+ */
+internal fun openApiFeeNeedsClassicCheck(raw: JSONObject): Boolean {
+    if (openApiSongFee(raw) != 0) return false
+    if (raw.has("visible") && !raw.isNull("visible") && !raw.optBoolean("visible", true)) return true
+    val payed = raw.optJSONObject("payed") ?: return false
+    for (key in listOf("payed", "vipPackagePayed", "singlePayed", "albumPayed")) {
+        when (val v = payed.opt(key)) {
+            is Number -> if (v.toInt() != 0) return true
+            is Boolean -> if (v) return true
+            is String -> if (v.trim() == "1" || v.trim().equals("true", ignoreCase = true)) return true
+            else -> Unit
+        }
+    }
+    return false
+}
+
+/**
+ * 解析经典 `/weapi/v3/song/detail` 响应里的歌曲 `fee`（数字 id → fee）。
+ *
+ * 经典响应的 song 对象通常自带 `fee`；部分端点还会把档位只放在 `privileges[].fee`，
+ * 因此 song.fee 为 0 时再用同 id 的 privilege.fee 补一次（与常见客户端做法一致）。
+ * 返回 null 表示请求失败/响应不可解析（不写缓存，下次可重试）；空 map 表示响应正常
+ * 但列表里没有这些歌（调用方会记为已查过）。
+ */
+internal fun parseClassicSongFees(body: String?): Map<String, Int>? {
+    if (body.isNullOrBlank()) return null
+    return try {
+        val root = JSONObject(body)
+        if (root.has("code") && !root.isNull("code") && root.optInt("code", 200) != 200) {
+            return null
+        }
+        val out = HashMap<String, Int>()
+        fun idOf(o: JSONObject): String {
+            val v = o.opt("id") ?: return ""
+            return when (v) {
+                is Number -> v.toLong().takeIf { it > 0L }?.toString().orEmpty()
+                is String -> v.trim().let { t ->
+                    if (t.isEmpty() || t == "null" || t == "undefined") "" else {
+                        val n = t.toLongOrNull()
+                        if (n != null && n <= 0L) "" else t
+                    }
+                }
+                else -> ""
+            }
+        }
+        fun feeOf(o: JSONObject): Int? = when (val v = o.opt("fee")) {
+            is Number -> v.toInt()
+            is String -> v.trim().toIntOrNull()
+            else -> null
+        }
+        root.optJSONArray("songs")?.let { songs ->
+            for (i in 0 until songs.length()) {
+                val s = songs.optJSONObject(i) ?: continue
+                val id = idOf(s)
+                val fee = feeOf(s) ?: continue
+                if (id.isNotEmpty()) out[id] = fee
+            }
+        }
+        root.optJSONArray("privileges")?.let { privileges ->
+            for (i in 0 until privileges.length()) {
+                val p = privileges.optJSONObject(i) ?: continue
+                val id = idOf(p)
+                val fee = feeOf(p) ?: continue
+                if (id.isNotEmpty() && (out[id] ?: 0) == 0 && fee != 0) out[id] = fee
+            }
+        }
+        out
+    } catch (_: Exception) {
+        null
+    }
+}

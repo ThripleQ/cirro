@@ -5,10 +5,10 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-/** 集合缓存库（壳 + 曲目）。当前版本 4，见各 Migration。 */
+/** 集合缓存库（壳 + 曲目）。当前版本 5，见各 Migration。 */
 @Database(
     entities = [CollectionEntity::class, CollectionTrackEntity::class],
-    version = 4,
+    version = 5,
     // 导出每版表结构（app/schemas/*.json）：迁移测试与「代码与真实表是否一致」的
     // 校验都靠它。目录由 KSP 的 room.schemaLocation 指定，见 app/build.gradle.kts。
     exportSchema = true,
@@ -81,6 +81,19 @@ abstract class CirroDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE collection_track ADD COLUMN owned INTEGER NOT NULL DEFAULT 0",
                 )
+                db.execSQL("UPDATE collection SET track_fingerprint = ''")
+            }
+        }
+
+        /**
+         * v4 → v5：表结构不变，只清空所有壳的指纹。
+         *
+         * v4 已按 OpenAPI 的 `songFee` 缓存过一批曲目；OpenAPI 对不可见/已购歌曲会丢
+         * 档位（`songFee=0`），这些旧行的 `fee=0` 会一直留在 Room 里，指纹相同就不会
+         * 重拉。清指纹后下次进集合做一次全量，用经典 `song/detail` 纠偏后的档位覆盖。
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("UPDATE collection SET track_fingerprint = ''")
             }
         }

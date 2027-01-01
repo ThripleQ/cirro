@@ -1,7 +1,5 @@
 package com.thripleq.cirro.core.net
 
-import android.content.Context
-import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -21,7 +19,7 @@ import javax.inject.Singleton
 @Singleton
 class OpenApiBridge @Inject constructor(
     private val client: OpenApiClient,
-    @ApplicationContext private val context: Context,
+    private val cookies: CookieStore,
 ) {
 
     private val songCache = object : LinkedHashMap<String, JSONObject>(256, 0.75f, true) {
@@ -42,6 +40,15 @@ class OpenApiBridge @Inject constructor(
     private val albumOriginals = ConcurrentHashMap<String, String>()
     private val playlistOriginals = ConcurrentHashMap<String, String>()
 
+    /**
+     * 经典数字歌曲 id → 经典 `fee`（0/1/4/8；-1 = 已查过但经典没有这首歌）。
+     * OpenAPI 对不可见/已购曲目会返回 `songFee=0`，需要用经典接口的档位纠偏。
+     */
+    private val classicFees = object : LinkedHashMap<String, Int>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?) = size > 4000
+    }
+    @Volatile private var classicFeeRetryAt = 0L
+
     /** OpenAPI 曲风标签 id → 名称；stylePlaylists/styleSongs 用标签名调用对应接口。 */
     private val tagNames = ConcurrentHashMap<String, String>()
 
@@ -52,6 +59,8 @@ class OpenApiBridge @Inject constructor(
         artistMeta.clear()
         albumOriginals.clear()
         playlistOriginals.clear()
+        synchronized(classicFees) { classicFees.clear() }
+        classicFeeRetryAt = 0L
         tagNames.clear()
         radarCache = null
         dailyCache = null
@@ -387,6 +396,7 @@ class OpenApiBridge @Inject constructor(
             if (now - hit.at < 6_000L) return Pair(hit.songs, null)
         }
         val songs = ArrayList<JSONObject>()
+        val feePairs = ArrayList<Pair<JSONObject, JSONObject>>()
         val seen = HashSet<String>()
         var offset = 0
         var pages = 0
@@ -406,10 +416,12 @@ class OpenApiBridge @Inject constructor(
             if (page == null || page.length() == 0) break
             var added = 0
             for (i in 0 until page.length()) {
-                val legacy = legacySong(page.optJSONObject(i)) ?: continue
+                val raw = page.optJSONObject(i) ?: continue
+                val legacy = legacySong(raw) ?: continue
                 val sid = legacy.optString("id")
                 if (sid.isNotEmpty() && seen.add(sid)) {
                     songs.add(legacy)
+                    feePairs += raw to legacy
                     added++
                 }
             }
@@ -419,6 +431,7 @@ class OpenApiBridge @Inject constructor(
             pages++
             if (expectedCount > 0 && songs.size >= expectedCount) break
         }
+        enrichClassicFees(feePairs)
         val result = songs.toList()
         playlistSongsCache[playlistId] = CachedPlaylist(now, result)
         return Pair(result, null)
@@ -446,8 +459,11 @@ class OpenApiBridge @Inject constructor(
         val albumCover = strOf(album, "coverImgUrl")
         val albumArtists = album.optJSONArray("artists") ?: JSONArray()
         val legacySongs = JSONArray()
+        val feePairs = ArrayList<Pair<JSONObject, JSONObject>>()
         for (i in 0 until rawSongs.length()) {
-            val legacy = legacySong(rawSongs.optJSONObject(i)) ?: continue
+            val raw = rawSongs.optJSONObject(i) ?: continue
+            val legacy = legacySong(raw) ?: continue
+            feePairs += raw to legacy
             val al = JSONObject()
                 .put("id", albumId)
                 .put("name", albumName)
@@ -459,6 +475,7 @@ class OpenApiBridge @Inject constructor(
             }
             legacySongs.put(legacy)
         }
+        enrichClassicFees(feePairs)
         val root = JSONObject().put("code", 200).put("songs", legacySongs)
         return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
     }
@@ -472,6 +489,7 @@ class OpenApiBridge @Inject constructor(
             val cached = cachedSong(id)
             if (cached != null) resolved[id] = JSONObject(cached.toString()) else missing.add(id)
         }
+        val feePairs = ArrayList<Pair<JSONObject, JSONObject>>()
         var firstError: OpenApiClient.OpenApiResponse? = null
         // 批量 song/list/get/v2 未授权（300）；授权的是单曲 song/detail/get/v2。
         // 红心/歌单拉取时 legacySong 已把歌曲写入 songCache，这里大多数是内存命中。
@@ -486,8 +504,13 @@ class OpenApiBridge @Inject constructor(
                 continue
             }
             val data = resp.dataObject() ?: continue
-            legacySong(data)?.let { resolved[id] = JSONObject(it.toString()) }
+            legacySong(data)?.let { legacy ->
+                val copy = JSONObject(legacy.toString())
+                resolved[id] = copy
+                feePairs += data to copy
+            }
         }
+        enrichClassicFees(feePairs)
         val songs = JSONArray()
         for (id in ids) resolved[id]?.let { songs.put(it) }
         if (songs.length() == 0 && firstError != null) return mapError(firstError)
@@ -518,7 +541,10 @@ class OpenApiBridge @Inject constructor(
         )
         if (!resp.ok) return mapError(resp)
         val data = resp.dataObject() ?: return okJson { put("data", JSONArray()) }
-        legacySong(data)?.let { cacheSong(it) }
+        legacySong(data)?.let { legacy ->
+            enrichClassicFees(listOf(data to legacy))
+            cacheSong(legacy)
+        }
         return okSongUrlResult(legacyPlayUrlItem(data))
     }
 
@@ -1151,9 +1177,74 @@ class OpenApiBridge @Inject constructor(
     private fun toLegacySongs(arr: JSONArray?): JSONArray {
         val out = JSONArray()
         if (arr == null) return out
+        val feePairs = ArrayList<Pair<JSONObject, JSONObject>>()
         for (i in 0 until arr.length()) {
-            val legacy = legacySong(arr.optJSONObject(i)) ?: continue
-            out.put(JSONObject(legacy.toString()))
+            val raw = arr.optJSONObject(i) ?: continue
+            val legacy = legacySong(raw) ?: continue
+            feePairs += raw to legacy
+        }
+        enrichClassicFees(feePairs)
+        for ((_, legacy) in feePairs) out.put(JSONObject(legacy.toString()))
+        return out
+    }
+
+    private fun hasClassicCookie(): Boolean =
+        cookies.file.exists() && cookies.file.length() > 0L
+
+    private fun isClassicNumericId(s: String): Boolean =
+        s.isNotEmpty() && s.length <= 12 && s.all { it.isDigit() }
+
+    private fun cachedClassicFee(id: String): Int? = synchronized(classicFees) { classicFees[id] }
+
+    /**
+     * 用经典 `song/detail` 纠正 OpenAPI 返回的不可靠 `songFee`。
+     *
+     * 只在本机有经典 Cookie 时启用；只对 `fee=0` 但可疑（不可见或条目带 payed 记录）
+     * 且能从 OpenAPI 对象拿到数字 `originalId` 的歌曲批量查询。结果按数字 id 缓存，
+     * 经典请求失败后 60 秒内不重试，避免离线/登录过期时每个列表都多等一次。
+     */
+    private fun enrichClassicFees(pairs: List<Pair<JSONObject, JSONObject>>) {
+        if (pairs.isEmpty() || !hasClassicCookie()) return
+        val suspects = ArrayList<Pair<JSONObject, String>>()
+        val toLookup = LinkedHashSet<String>()
+        for ((raw, legacy) in pairs) {
+            if (legacy.optInt("fee", 0) != 0) continue
+            if (!openApiFeeNeedsClassicCheck(raw)) continue
+            val originalId = legacy.optString("originalId")
+                .ifBlank { idOf(raw, "originalId") }
+            if (!isClassicNumericId(originalId)) continue
+            suspects += legacy to originalId
+            if (cachedClassicFee(originalId) == null) toLookup += originalId
+        }
+        if (suspects.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (toLookup.isNotEmpty() && now >= classicFeeRetryAt) {
+            val fetched = fetchClassicFees(toLookup.toList())
+            if (fetched != null) {
+                classicFeeRetryAt = 0L
+                synchronized(classicFees) {
+                    for (id in toLookup) classicFees[id] = fetched[id] ?: -1
+                }
+            } else {
+                classicFeeRetryAt = now + 60_000L
+            }
+        }
+        for ((legacy, originalId) in suspects) {
+            val fee = cachedClassicFee(originalId) ?: continue
+            if (fee > 0) {
+                legacy.put("fee", fee)
+                cacheSong(legacy)
+            }
+        }
+    }
+
+    private fun fetchClassicFees(ids: List<String>): Map<String, Int>? {
+        val out = HashMap<String, Int>()
+        for (batch in ids.chunked(200)) {
+            val r = CirroNative.request(NeteaseOp.SONG_DETAIL, arrayOf(batch.joinToString(",")))
+            if (r.err != 0 || r.body.isEmpty()) return null
+            val parsed = parseClassicSongFees(String(r.body, Charsets.UTF_8)) ?: return null
+            out.putAll(parsed)
         }
         return out
     }

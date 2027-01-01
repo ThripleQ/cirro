@@ -36,6 +36,61 @@ class OpenApiMappingTest {
     }
 
     @Test
+    fun feeNeedsClassicCheck_flagsInvisibleOrPayedZeroFeeSongs() {
+        // 华晨宇《孩子 (Live)》实测：OpenAPI 丢档位（songFee=0/visible=false/payed），经典被回 fee=1。
+        val childLive = JSONObject(
+            """
+            {
+              "songFee":0,"vipFlag":false,"vipPlayFlag":false,"payPlayFlag":false,
+              "playFlag":false,"downloadFlag":false,"freeTrailFlag":false,"visible":false,
+              "payed":{"payed":3,"vipPackagePayed":1,"singlePayed":1,"albumPayed":0}
+            }
+            """.trimIndent(),
+        )
+        assertThat(openApiFeeNeedsClassicCheck(childLive)).isTrue()
+        assertThat(openApiFeeNeedsClassicCheck(JSONObject("""{"songFee":0,"visible":false}"""))).isTrue()
+        assertThat(openApiFeeNeedsClassicCheck(JSONObject("""{"songFee":0,"payed":{"singlePayed":1}}"""))).isTrue()
+        assertThat(openApiFeeNeedsClassicCheck(JSONObject("""{"songFee":0,"payed":{"albumPayed":true}}"""))).isTrue()
+        assertThat(openApiFeeNeedsClassicCheck(JSONObject("""{"fee":0,"vipFlag":true,"vipPlayFlag":false,"visible":false}"""))).isTrue()
+        // 明确非 0 档位或正常免费歌无需额外查经典接口。
+        assertThat(openApiFeeNeedsClassicCheck(JSONObject("""{"songFee":1,"visible":false}"""))).isFalse()
+        assertThat(openApiFeeNeedsClassicCheck(JSONObject("""{"songFee":4,"payed":{"singlePayed":1}}"""))).isFalse()
+        assertThat(openApiFeeNeedsClassicCheck(JSONObject("""{"songFee":8,"visible":false}"""))).isFalse()
+        assertThat(openApiFeeNeedsClassicCheck(JSONObject("""{"songFee":0,"visible":true}"""))).isFalse()
+        assertThat(openApiFeeNeedsClassicCheck(JSONObject("""{"songFee":0,"payed":{"singlePayed":0,"albumPayed":0}}"""))).isFalse()
+        assertThat(openApiFeeNeedsClassicCheck(JSONObject("""{"songFee":0}"""))).isFalse()
+    }
+
+    @Test
+    fun parseClassicSongFees_readsSongsAndFallsBackToPrivileges() {
+        val parsed = parseClassicSongFees(
+            """
+            {
+              "code":200,
+              "songs":[{"id":536937393,"fee":1},{"id":100,"fee":0},{"id":200,"fee":4}],
+              "privileges":[{"id":100,"fee":8},{"id":200,"fee":1},{"id":300,"fee":1}]
+            }
+            """.trimIndent(),
+        )!!
+        assertThat(parsed["536937393"]).isEqualTo(1)
+        // song.fee=0 时用 privilege.fee 补；已非 0 的 song.fee 不被覆盖。
+        assertThat(parsed["100"]).isEqualTo(8)
+        assertThat(parsed["200"]).isEqualTo(4)
+        assertThat(parsed["300"]).isEqualTo(1)
+
+        val onlySongs = parseClassicSongFees("""{"code":200,"songs":[{"id":536937393,"fee":1}]}""")!!
+        assertThat(onlySongs).containsExactly("536937393", 1)
+        // 支持字符串 id / 字符串 fee；空响应是成功但无歌曲。
+        assertThat(parseClassicSongFees("""{"code":200,"songs":[{"id":"42","fee":"1"}]}"""))
+            .containsExactly("42", 1)
+        assertThat(parseClassicSongFees("""{"code":200,"songs":[],"privileges":[]}""")).isEmpty()
+        // 请求失败/非 200/坏 JSON 返回 null，让调用方之后重试。
+        assertThat(parseClassicSongFees("""{"code":301,"message":"需要登录"}""")).isNull()
+        assertThat(parseClassicSongFees("not json")).isNull()
+        assertThat(parseClassicSongFees("")).isNull()
+    }
+
+    @Test
     fun vipType_onlyCountsActiveBlackVipAndSvip() {
         val now = 1_800_000_000_000L
         assertThat(openApiVipType(JSONObject("""{"vipDetail":[{"type":6,"expireTime":${now + 1}}]}"""), now)).isEqualTo(11L)
