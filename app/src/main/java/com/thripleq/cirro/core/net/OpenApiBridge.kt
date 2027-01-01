@@ -35,8 +35,12 @@ class OpenApiBridge @Inject constructor(
     @Volatile private var dailyCache: Pair<Long, JSONArray>? = null
     @Volatile private var tagCache: Pair<Long, JSONArray>? = null
 
-    /** 歌曲/搜索里顺带见到的艺人资料（id/name/picUrl），用于拼歌手页头部。 */
+    /** 歌曲/搜索里顺带见到的艺人资料（id/name/picUrl/originalId），用于拼歌手页头部与经典回退。 */
     private val artistMeta = ConcurrentHashMap<String, JSONObject>()
+
+    /** OpenAPI 密文专辑/歌单 id → 经典数字 originalId；经典兜底接口按数字 id 调用。 */
+    private val albumOriginals = ConcurrentHashMap<String, String>()
+    private val playlistOriginals = ConcurrentHashMap<String, String>()
 
     /** OpenAPI 曲风标签 id → 名称；stylePlaylists/styleSongs 用标签名调用对应接口。 */
     private val tagNames = ConcurrentHashMap<String, String>()
@@ -46,6 +50,8 @@ class OpenApiBridge @Inject constructor(
         synchronized(songCache) { songCache.clear() }
         playlistSongsCache.clear()
         artistMeta.clear()
+        albumOriginals.clear()
+        playlistOriginals.clear()
         tagNames.clear()
         radarCache = null
         dailyCache = null
@@ -196,15 +202,17 @@ class OpenApiBridge @Inject constructor(
                     val pic = strOf(o, "coverImgUrl")
                         .ifBlank { strOf(o, "picUrl") }
                         .ifBlank { strOf(o, "avatarUrl") }
+                    val originalId = idOf(o, "originalId")
                     val artist = JSONObject()
                         .put("id", id)
+                        .put("originalId", originalId)
                         .put("name", name)
                         .put("picUrl", pic)
                         .put("albumSize", longOf(o, "albumSize", 0L))
                         .put("musicSize", longOf(o, "musicSize", 0L))
                         .put("alias", o.optJSONArray("alias") ?: JSONArray())
                     artists.put(artist)
-                    rememberArtist(id, name, pic)
+                    rememberArtist(id, name, pic, originalId)
                     added++
                 }
                 val root = JSONObject().put("code", 200)
@@ -425,6 +433,8 @@ class OpenApiBridge @Inject constructor(
         )
         if (!detailResp.ok) return mapError(detailResp)
         val album = detailResp.dataObject() ?: return fail(404, "专辑不存在")
+        // 让专辑本身与专辑艺人进入 id 映射缓存，供经典收藏/歌手页兜底使用。
+        legacyAlbum(album)
         val songsResp = client.call(
             PATH_ALBUM_SONGS,
             JSONObject().put("albumId", albumId),
@@ -669,6 +679,7 @@ class OpenApiBridge @Inject constructor(
                 val pid = idOf(p, "id")
                 val name = strOf(p, "name")
                 if (pid.isEmpty() || name.isEmpty()) continue
+                rememberClassicId(playlistOriginals, pid, idOf(p, "originalId"))
                 creatives.put(
                     JSONObject()
                         .put("creativeId", pid)
@@ -795,12 +806,14 @@ class OpenApiBridge @Inject constructor(
                 val name = strOf(a, "name")
                 if (id.isEmpty() || name.isEmpty() || !seen.add(id)) continue
                 val pic = strOf(a, "coverImgUrl").ifBlank { strOf(a, "picUrl") }
-                rememberArtist(id, name, pic)
+                val originalId = idOf(a, "originalId")
+                rememberArtist(id, name, pic, originalId)
                 artists.put(
                     JSONObject()
                         .put("id", id)
                         .put("name", name)
-                        .put("picUrl", pic),
+                        .put("picUrl", pic)
+                        .put("originalId", originalId),
                 )
             }
         }
@@ -999,11 +1012,12 @@ class OpenApiBridge @Inject constructor(
         for (i in 0 until records.length()) {
             val o = records.optJSONObject(i) ?: continue
             val cid = idOf(o, "id").ifBlank { idOf(o, "commentId") }
+            val creator = o.optJSONObject("creator") ?: o.optJSONObject("user")
             val comment = JSONObject()
                 .put("commentId", cid)
                 .put("user", JSONObject()
-                    .put("nickname", strOf(o, "creatorNickName").ifBlank { o.optJSONObject("user")?.let { strOf(it, "nickname") }.orEmpty() })
-                    .put("avatarUrl", strOf(o, "creatorAvatarUrl").ifBlank { o.optJSONObject("user")?.let { strOf(it, "avatarUrl") }.orEmpty() }))
+                    .put("nickname", strOf(o, "creatorNickName").ifBlank { creator?.let { strOf(it, "nickname") }.orEmpty() })
+                    .put("avatarUrl", strOf(o, "creatorAvatarUrl").ifBlank { creator?.let { strOf(it, "avatarUrl") }.orEmpty() }))
                 .put("content", strOf(o, "content"))
                 .put("time", longOf(o, "time", 0L))
                 .put("likedCount", longOf(o, "likedCount", 0L))
@@ -1084,13 +1098,15 @@ class OpenApiBridge @Inject constructor(
                 val aname = strOf(a, "name")
                 if (aid.isEmpty() && aname.isEmpty()) continue
                 val apic = strOf(a, "coverImgUrl").ifBlank { strOf(a, "picUrl") }
+                val aOrig = idOf(a, "originalId")
                 legacyArtists.put(
                     JSONObject()
                         .put("id", aid)
+                        .put("originalId", aOrig)
                         .put("name", aname)
                         .put("picUrl", apic),
                 )
-                if (aid.isNotEmpty() && aname.isNotEmpty()) rememberArtist(aid, aname, apic)
+                if (aid.isNotEmpty()) rememberArtist(aid, aname, apic, aOrig)
             }
         }
         if (legacyArtists.length() == 0) {
@@ -1107,8 +1123,11 @@ class OpenApiBridge @Inject constructor(
             .ifBlank { strOf(raw, "picUrl") }
             .ifBlank { rawAlbum?.let { strOf(it, "picUrl") }.orEmpty() }
             .ifBlank { rawAlbum?.let { strOf(it, "coverImgUrl") }.orEmpty() }
+        val albumOriginalId = rawAlbum?.let { idOf(it, "originalId") }.orEmpty()
+        if (albumId.isNotEmpty()) rememberClassicId(albumOriginals, albumId, albumOriginalId)
         val al = JSONObject()
             .put("id", albumId)
+            .put("originalId", albumOriginalId)
             .put("name", albumName)
             .put("picUrl", cover)
         val duration = longOf(raw, "dt", longOf(raw, "duration", 0L))
@@ -1152,8 +1171,11 @@ class OpenApiBridge @Inject constructor(
             ?: raw.optBoolean("subscribed", raw.optBoolean("subed", false))
         val description = strOf(raw, "describe").ifBlank { strOf(raw, "description") }
         val tags = raw.optJSONArray("tags") ?: JSONArray()
+        val originalId = idOf(raw, "originalId")
+        rememberClassicId(playlistOriginals, id, originalId)
         val out = JSONObject()
             .put("id", id)
+            .put("originalId", originalId)
             .put("name", strOf(raw, "name"))
             .put("coverImgUrl", cover)
             .put("picUrl", cover)
@@ -1185,12 +1207,18 @@ class OpenApiBridge @Inject constructor(
             val aid = idOf(a, "id")
             val aname = strOf(a, "name")
             if (aid.isEmpty() && aname.isEmpty()) continue
-            artists.put(JSONObject().put("id", aid).put("name", aname))
+            val apic = strOf(a, "coverImgUrl").ifBlank { strOf(a, "picUrl") }
+            val aOrig = idOf(a, "originalId")
+            rememberArtist(aid, aname, apic, aOrig)
+            artists.put(JSONObject().put("id", aid).put("originalId", aOrig).put("name", aname).put("picUrl", apic))
         }
         val firstArtist = artists.optJSONObject(0)?.optString("name").orEmpty()
         val cover = strOf(raw, "coverImgUrl").ifBlank { strOf(raw, "picUrl") }
+        val originalId = idOf(raw, "originalId")
+        rememberClassicId(albumOriginals, id, originalId)
         return JSONObject()
             .put("id", id)
+            .put("originalId", originalId)
             .put("name", strOf(raw, "name"))
             .put("coverImgUrl", cover)
             .put("picUrl", cover)
@@ -1202,19 +1230,46 @@ class OpenApiBridge @Inject constructor(
             .put("subscribed", raw.optBoolean("subscribed", raw.optBoolean("subed", false)))
     }
 
-    private fun rememberArtist(id: String, name: String, picUrl: String) {
+    private fun rememberArtist(
+        id: String,
+        name: String,
+        picUrl: String,
+        originalId: String = "",
+    ) {
         if (id.isEmpty()) return
         val old = artistMeta[id]
-        if (old != null && strOf(old, "name").isNotEmpty() && strOf(old, "picUrl").isNotEmpty()) return
+        val oldOrig = old?.let { strOf(it, "originalId") }.orEmpty()
         artistMeta[id] = JSONObject()
             .put("name", name.ifBlank { old?.let { strOf(it, "name") }.orEmpty() })
             .put("picUrl", picUrl.ifBlank { old?.let { strOf(it, "picUrl") }.orEmpty() })
+            .put(
+                "originalId",
+                originalId.takeIf { it.isNotBlank() && it != id } ?: oldOrig,
+            )
+    }
+
+    private fun rememberClassicId(map: MutableMap<String, String>, encryptedId: String, originalId: String) {
+        if (encryptedId.isEmpty() || originalId.isEmpty() || originalId == encryptedId) return
+        map[encryptedId] = originalId
     }
 
     /** OpenAPI 密文歌曲 id → 经典数字 originalId（缓存里还没有则返回 null）。 */
     fun classicIdFor(songId: String): String? = cachedSong(songId)
         ?.optString("originalId")
         ?.takeIf { it.isNotBlank() && it != "null" }
+
+    /** OpenAPI 密文专辑 id → 经典数字 originalId。 */
+    fun classicAlbumIdFor(albumId: String): String? =
+        albumOriginals[albumId]?.takeIf { it.isNotBlank() }
+
+    /** OpenAPI 密文歌单 id → 经典数字 originalId。 */
+    fun classicPlaylistIdFor(playlistId: String): String? =
+        playlistOriginals[playlistId]?.takeIf { it.isNotBlank() }
+
+    /** OpenAPI 密文歌手 id → 经典数字 originalId。 */
+    fun classicArtistIdFor(artistId: String): String? = artistMeta[artistId]
+        ?.let { strOf(it, "originalId") }
+        ?.takeIf { it.isNotBlank() }
 
     private fun cachedSong(id: String): JSONObject? = synchronized(songCache) { songCache[id] }
 
