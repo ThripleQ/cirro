@@ -32,7 +32,7 @@ val commitCount: Int = runCatching {
  * 以前 tag 与这里各写一遍，忘了改一处就会发出「tag 叫 v0.4.7、装到手机上显示 0.4.6」的包
  * （release workflow 只能 warning，拦不住）。现在唯一事实源是 tag。
  */
-val versionNameOverride: String = providers.gradleProperty("versionName").getOrElse("0.4.7")
+val versionNameOverride: String = providers.gradleProperty("versionName").getOrElse("0.4.8-beta.4")
 
 android {
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -247,5 +247,5 @@ composeCompiler {
     reportsDestination = layout.buildDirectory.dir("compose-reports")
     metricsDestination = layout.buildDirectory.dir("compose-metrics")
     // 白名单见文件头注释：只声明确实不可变的模型，抵消 List 字段造成的 unstable。
-    stabilityConfigurationFile.set(layout.projectDirectory.file("compose-stability.conf"))
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
 }
