@@ -67,7 +67,11 @@ object NeteaseOp {
 
     /**
      * 私人漫游（私人 FM）`/api/v1/radio/get`（args: mode, subMode, limit）。
-     * 每次调用服务端按口味随机出一批歌，无分页；需登录。mode 留空表示默认模式。
+     *
+     * `mode` 是字符串枚举：DEFAULT（默认）/ FAMILIAR（熟悉）/ EXPLORE（探索）/
+     * SCENE_RCMD（场景·心情·曲风·语种）；`subMode` 只在 SCENE_RCMD 时有效，是 42
+     * 个官方枚举值之一（FOCUS / NIGHT_EMO / ROCK / CHINESE…）。服务端单次只给
+     * 2~3 首、连续调用会推进推荐；需登录。mode 留空等价于 DEFAULT。
      */
     const val RADIO = 44
 

@@ -6,10 +6,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.thripleq.cirro.core.net.ApiPreferences
 import com.thripleq.cirro.core.playback.PlaybackLauncher
+import com.thripleq.cirro.core.playback.RoamingPreferences
 import com.thripleq.cirro.core.repo.HomeRepository
 import com.thripleq.cirro.core.repo.pickStyleTag
 import com.thripleq.cirro.core.repo.styleWordFromTitle
 import com.thripleq.cirro.core.model.PlaylistCard
+import com.thripleq.cirro.core.model.RoamingModes
 import com.thripleq.cirro.core.model.StyleTag
 import com.thripleq.cirro.core.model.Track
 import com.thripleq.cirro.core.startup.StartupGate
@@ -229,7 +231,8 @@ sealed interface HomeUiState {
             val pending = !cardFacesSettled
             // 功能卡的出场条件：**卡面在路上**（出场闪微光）或**卡面已到手**。
             // 落定后仍无图 = 这张卡的内容源确实拿不到（未登录 simiArtist 返 301 等）→ 不出场。
-            val radioShown = pending || radioCover != null
+            // 私人漫游需登录，且不再为卡面提前打接口消耗一批推荐：有上次漫游封面就用，
+            // 没有就画内置渐变视觉；点击后进入模式选择面板而不是直接播放。
             val songShown = pending || songCover != null
             val artistShown = pending || artistCover != null
             buildList {
@@ -241,13 +244,13 @@ sealed interface HomeUiState {
                         ),
                     )
                 }
-                if (radioShown) {
+                if (loggedIn) {
                     add(
                         FeaturedCard(
                             "radio", radioCover,
                             "私人漫游", "多种听歌模式随心播放", "radio", "",
                             playKind = HomeViewModel.PLAY_RADIO,
-                            coverPending = pending,
+                            roamCover = radioCover == null,
                         ),
                     )
                 }
@@ -348,6 +351,8 @@ data class FeaturedCard(
     val playKind: String? = null,
     /** 卡面用内置的「心动模式」红心视觉（不依赖封面图）。 */
     val heartCover: Boolean = false,
+    /** 卡面用内置的「私人漫游」渐变视觉（还没有上次漫游封面时）。 */
+    val roamCover: Boolean = false,
     /**
      * 卡面**还在路上**（[Ready.cardFacesSettled] = false）→ 卡面画微光占位而不是空封面。
      *
@@ -366,7 +371,7 @@ class HomeViewModel @Inject constructor(
 ) : ViewModel() {
 
     companion object {
-        /** [FeaturedCard.playKind]：点了拉 `/api/v1/radio/get` 直接播。 */
+        /** [FeaturedCard.playKind]：点击打开私人漫游模式选择面板。 */
         const val PLAY_RADIO = "radio"
 
         /** [FeaturedCard.playKind]：点了按种子歌拉 `/weapi/discovery/simiSong` 直接播。 */
@@ -500,10 +505,6 @@ class HomeViewModel @Inject constructor(
             // 登录前/游客态，口味会一直停在大众池（见 [HomeRepository.homePage]）。
             val homePage = async { homeRepo.homePage(refresh = !silent) }
             val styles = async { homeRepo.styleList() }
-            // 「私人漫游」卡的卡面：**不依赖任何别的数据**，所以和上面几块一起发，
-            // 不要等到 block 流回来才发（原来它挂在 homePage.await() 之后，白等一整个
-            // block 页的往返，那张卡的微光窗口也就跟着拉长——见 [Ready.cardFacesSettled]）。
-            val radioCover = async { homeRepo.radioSongs("1").firstOrNull()?.artworkUrl }
             // 场景音乐：先拿场景/情感标签，再为每个标签各取一张热门歌单当封面
             // （分类表里标签没有封面）。标签之间无依赖 → 并行。
             //
@@ -542,6 +543,7 @@ class HomeViewModel @Inject constructor(
                 playlists = null,
                 dailySongs = null,
                 radar = null,
+                radioCover = RoamingPreferences.cover(context),
             )
 
             /** 发布一块进度，并把这份记成「页面上现在有的内容」（见 [lastContent]）。 */
@@ -652,7 +654,7 @@ class HomeViewModel @Inject constructor(
             // 兜底，由 UI 画中性空封面；这一笔同时把 cardFacesSettled 标上，微光到此为止
             // （否则未登录时 simiArtist 返 301、相似艺人卡的封面会永远闪，见 [Ready.cardFacesSettled]）。
             ready = ready.copy(
-                radioCover = keep(radioCover.await(), ready.radioCover) { it.isEmpty() },
+                radioCover = RoamingPreferences.cover(context),
                 songCover = keep(songCover.await(), ready.songCover) { it.isEmpty() },
                 artistCover = keep(artistCover.await(), ready.artistCover) { it.isEmpty() },
                 cardFacesSettled = true,
@@ -702,11 +704,12 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val seed = (_uiState.value as? HomeUiState.Ready)?.guessSongs?.firstOrNull()?.id
             val tracks = when (kind) {
-                PLAY_ARTIST -> homeRepo.artistRadio(seed).ifEmpty { homeRepo.radioSongs("10") }
+                PLAY_ARTIST -> homeRepo.artistRadio(seed)
+                    .ifEmpty { homeRepo.roamingSongs(RoamingModes.DEFAULT, limit = 10) }
                 PLAY_SONG_SIMI -> seed?.let { homeRepo.simiSongs(it) }.orEmpty()
-                    .ifEmpty { homeRepo.radioSongs("10") }
+                    .ifEmpty { homeRepo.roamingSongs(RoamingModes.DEFAULT, limit = 10) }
                 PLAY_HEART -> homeRepo.heartModeSongs()
-                else -> homeRepo.radioSongs("10")
+                else -> homeRepo.roamingSongs(RoamingModes.DEFAULT, limit = 10)
             }
             if (tracks.isNotEmpty()) {
                 playback.play(context, tracks, 0)

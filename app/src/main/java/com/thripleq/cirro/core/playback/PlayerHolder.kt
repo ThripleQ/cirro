@@ -108,6 +108,10 @@ object PlayerHolder {
     @Volatile
     private var currentQueue: List<Track> = emptyList()
 
+    // 播放器首次构建并完成上次状态恢复后的回调（RoamingController 用来挂监听/恢复漫游会话，
+    // 避免 Application 在主线程提前触发 restore 的同步读盘，破坏启动预热）。
+    private val readyListeners = mutableListOf<(ExoPlayer) -> Unit>()
+
     // 是否已尝试过恢复上次播放状态（进程内只恢复一次）。
     @Volatile
     private var restored = false
@@ -126,6 +130,9 @@ object PlayerHolder {
     fun installScrobbleSink(sink: ScrobbleSink) {
         scrobbleSink = sink
     }
+
+    /** 播放器是否已经创建（不触发构建/恢复）。 */
+    fun hasPlayer(): Boolean = player != null
 
     /** 登记当前队列（供状态持久化落盘）。 */
     fun rememberQueue(tracks: List<Track>) {
@@ -161,6 +168,22 @@ object PlayerHolder {
     }
 
     /**
+     * 往当前队列末尾追加一首/一批歌（私人漫游连续补给）。
+     *
+     * 与 [insertNext] 同一套「两份队列按下标一一对应」的约束：追加两份一起追加，
+     * 不同步时只动播放器，等下次 `setMediaItems` 重建一致性。追加后立即落盘。
+     * 必须在主线程调用。
+     */
+    fun appendTracks(context: Context, tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val p = get(context)
+        val inSync = currentQueue.size == p.mediaItemCount
+        p.addMediaItems(tracks.map(::trackMediaItem))
+        if (inSync) currentQueue = currentQueue + tracks
+        persist(context, p)
+    }
+
+    /**
      * 前台服务销毁时回调（用户划掉通知 / 系统回收服务）：复位标记。
      * 否则标记仍为 true，之后的播放路径会跳过 [ensureForegroundService]，
      * 导致没有媒体通知、进程在后台也更易被系统回收。
@@ -190,7 +213,32 @@ object PlayerHolder {
             it.attachStatePersistence(context.applicationContext)
             player = it
             restore(it, context.applicationContext)
+            val ready = readyListeners.toList()
+            readyListeners.clear()
+            ready.forEach { listener -> listener(it) }
         }
+    }
+
+    /**
+     * 播放器就绪回调：已构建则立即回调，否则等首次 [get] 恢复完上次队列后回调。
+     * 回调在主线程执行一次。
+     */
+    fun addPlayerReadyListener(listener: (ExoPlayer) -> Unit) {
+        val existing = player
+        if (existing != null) {
+            listener(existing)
+            return
+        }
+        val immediate = synchronized(this) {
+            val p = player
+            if (p == null) {
+                readyListeners += listener
+                null
+            } else {
+                p
+            }
+        }
+        if (immediate != null) listener(immediate)
     }
 
     /**

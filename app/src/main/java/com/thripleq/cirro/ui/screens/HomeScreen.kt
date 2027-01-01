@@ -44,6 +44,8 @@ import com.thripleq.cirro.ui.components.rememberCirroTitleCollapse
 import com.thripleq.cirro.ui.components.shellSharedCover
 import com.thripleq.cirro.ui.home.HomeUiState
 import com.thripleq.cirro.ui.home.HomeViewModel
+import com.thripleq.cirro.ui.roaming.RoamingModeSheet
+import com.thripleq.cirro.ui.roaming.RoamingViewModel
 import com.thripleq.cirro.ui.theme.Motion
 
 /** 探索 tab（布局抄 kanade 主页，2026-10-04）：精选推荐 / 猜你喜欢的好歌 / 雷达歌单 / 场景音乐。
@@ -62,6 +64,9 @@ fun HomeScreen(
     vm: HomeViewModel = hiltViewModel(),
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val roamingVm: RoamingViewModel = hiltViewModel()
+    val roaming by roamingVm.state.collectAsStateWithLifecycle()
+    var roamingSheetOpen by remember { mutableStateOf(false) }
 
     var expand by remember { mutableStateOf<ExpandTarget?>(null) }
     val islandClearance = with(LocalDensity.current) { islandHeight.dp }
@@ -93,7 +98,9 @@ fun HomeScreen(
     val onRefresh = remember(vm) { { vm.load() } }
     val onExpand = remember { { t: ExpandTarget -> expand = t } }
     val onDismiss = remember { { expand = null } }
+    val onOpenRoaming = remember { { roamingSheetOpen = true } }
 
+    Box(Modifier.fillMaxSize()) {
     if (Motion.SharedShellEnabled && shared != null) {
         // 官方容器变换：源卡片（CarouselRow 里的 BigCoverCard）与全屏面板挂同一个
         // key 的 sharedBounds，由框架把「同一个表面」从卡片 morph 到全屏。
@@ -125,6 +132,7 @@ fun HomeScreen(
                         bottomPadding = bottomPad,
                         onPlay = onPlay,
                         onPlayFeatured = onPlayFeatured,
+                        onOpenRoaming = onOpenRoaming,
                         onExpand = onExpand,
                         onWebLogin = onWebLogin,
                         onRefresh = onRefresh,
@@ -155,6 +163,7 @@ fun HomeScreen(
                 bottomPadding = bottomPad,
                 onPlay = onPlay,
                 onPlayFeatured = onPlayFeatured,
+                onOpenRoaming = onOpenRoaming,
                 onExpand = onExpand,
                 onWebLogin = onWebLogin,
                 onRefresh = onRefresh,
@@ -172,6 +181,17 @@ fun HomeScreen(
                 )
             }
         }
+    }
+    if (roamingSheetOpen) {
+        RoamingModeSheet(
+            activeMode = roaming.mode,
+            starting = roaming.starting,
+            startingMode = roaming.startingMode,
+            onSelect = roamingVm::start,
+            onStop = roamingVm::stop,
+            onDismiss = { roamingSheetOpen = false },
+        )
+    }
     }
 }
 
@@ -205,6 +225,7 @@ private fun HomeBodyUi(
     bottomPadding: Dp,
     onPlay: (List<Track>, Int) -> Unit,
     onPlayFeatured: (String) -> Unit,
+    onOpenRoaming: () -> Unit,
     onExpand: (ExpandTarget) -> Unit,
     onWebLogin: () -> Unit,
     onRefresh: () -> Unit,
@@ -220,6 +241,7 @@ private fun HomeBodyUi(
             bottomPadding = bottomPadding,
             onPlay = onPlay,
             onPlayFeatured = onPlayFeatured,
+            onOpenRoaming = onOpenRoaming,
             onExpand = onExpand,
             onWebLogin = onWebLogin,
             onRefresh = onRefresh,

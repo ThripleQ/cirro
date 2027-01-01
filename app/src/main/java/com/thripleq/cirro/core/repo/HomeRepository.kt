@@ -5,6 +5,8 @@ import com.thripleq.cirro.core.model.HomePageBlocks
 import com.thripleq.cirro.core.model.PlaylistCard
 import com.thripleq.cirro.core.model.SimiArtist
 import com.thripleq.cirro.core.model.StyleTag
+import com.thripleq.cirro.core.model.RoamingMode
+import com.thripleq.cirro.core.model.RoamingModes
 import com.thripleq.cirro.core.model.Track
 import android.util.Log
 import com.thripleq.cirro.BuildConfig
@@ -294,39 +296,55 @@ class HomeRepository @Inject constructor(
         }
 
     /**
-     * 私人漫游（私人 FM，`/api/v1/radio/get`）。需登录。
+     * 私人漫游（私人 FM，`/api/v1/radio/get`）单批。
      *
-     * kanade 主页「精选推荐」里那张「私人漫游」卡（副标题「多种听歌模式随心播放」）
-     * 就是这个。服务端每次调用按口味随机出一批歌，**没有分页**，也不保证两次
-     * 调用结果不同 —— 所以调用方只能「拉一批直接播」，不能当歌单列表缓存。
-     * mode/subMode 留空 = 官方 App 的默认模式（官方没公开取值表）。
-     *
-     * ⚠️ 2026-11 实测：`limit` 参数服务端并不照办，**一次只回 2~3 首**（传 10 也只给 3）。
-     * 原先「私人漫游」点开只有 2~3 首歌就结束，是「推荐内容很少」的直接来源之一。
-     * 现在要一批够听的队列时并发拉几轮再按 id 去重；只要封面（limit ≤ 3）仍只打一枪。
+     * 官方语义是**连续电台**：服务端一次只给 2~3 首（`limit` 只是上限），
+     * 连续调用会推进推荐；`mode`/`subMode` 是字符串枚举（见 [RoamingModes]）。
+     * 调用方（`RoamingController`）负责顺序拉批、去重、追加入队和结束时补歌，
+     * 不能并发拉多轮当固定歌单，也不能按有限队列播完就结束。
      */
-    suspend fun radioSongs(limit: String = "10"): List<Track> =
+    suspend fun roamingBatch(mode: RoamingMode, limit: Int = ROAMING_BATCH): List<Track> =
         withContext(Dispatchers.IO) {
-            val want = limit.toIntOrNull()?.coerceAtLeast(1) ?: 10
-            if (want <= RADIO_BATCH) return@withContext radioBatch(want.toString())
-            val rounds = ((want + RADIO_BATCH - 1) / RADIO_BATCH).coerceIn(2, MAX_RADIO_ROUNDS)
-            val batches = coroutineScope {
-                (1..rounds).map { async { radioBatch(RADIO_BATCH.toString()) } }.awaitAll()
+            val r = gateway.callRoaming(
+                mode = mode.mode,
+                subMode = mode.subMode.orEmpty(),
+                limit = limit.coerceIn(1, ROAMING_BATCH).toString(),
+            )
+            dbg {
+                "roaming mode=${mode.id} err=${r.err} len=${r.body.size} " +
+                    "body=${String(r.body, Charsets.UTF_8).take(300)}"
             }
-            batches.flatten().distinctBy { it.id }.take(want)
+            if (r.err != 0 || r.body.isEmpty()) return@withContext emptyList()
+            try {
+                parseRoamingSongs(JSONObject(String(r.body, Charsets.UTF_8)))
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
 
-    /** 单轮私人漫游（服务端单轮只给 2~3 首，见 [radioSongs]）。 */
-    private suspend fun radioBatch(limit: String): List<Track> {
-        val r = gateway.call(NeteaseOp.RADIO, "", "", limit)
-        dbg { "radio limit=$limit err=${r.err} len=${r.body.size} body=${String(r.body, Charsets.UTF_8).take(300)}" }
-        if (r.err != 0 || r.body.isEmpty()) return emptyList()
-        return try {
-            findTrackArray(JSONObject(String(r.body, Charsets.UTF_8)))?.let { parseTracks(it) }
-                ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
+    /**
+     * 顺序拉取多批漫游歌曲（按 id 去重，最多 [maxRounds] 轮）。
+     * 给旧卡片兜底/非漫游电台场景用；漫游本体走 `RoamingController` 的增量补给。
+     */
+    suspend fun roamingSongs(
+        mode: RoamingMode = RoamingModes.DEFAULT,
+        limit: Int = 10,
+        maxRounds: Int = ROAMING_MAX_ROUNDS,
+    ): List<Track> {
+        val want = limit.coerceAtLeast(1)
+        val out = LinkedHashMap<String, Track>()
+        var rounds = 0
+        while (out.size < want && rounds < maxRounds) {
+            rounds++
+            val batch = roamingBatch(mode)
+            val before = out.size
+            for (t in batch) {
+                if (out.size >= want) break
+                out.putIfAbsent(t.id, t)
+            }
+            if (batch.isEmpty() || out.size == before) break
         }
+        return out.values.toList()
     }
 
     /**
@@ -546,10 +564,10 @@ class HomeRepository @Inject constructor(
 }
 
 /** 私人漫游服务端单轮实际给的量（传更大的 limit 也不生效，2026-11 实测）。 */
-private const val RADIO_BATCH = 3
+const val ROAMING_BATCH = 3
 
-/** 私人漫游一次播放最多并发拉几轮（避免点一下打太多请求）。 */
-private const val MAX_RADIO_ROUNDS = 6
+/** 顺序拉取多批漫游时的最多轮数（避免一次请求打太多轮）。 */
+const val ROAMING_MAX_ROUNDS = 4
 
 /**
  * 探索页这几个新端点没有公开文档，返回壳子全靠猜 —— 解析不出来时 UI 只会

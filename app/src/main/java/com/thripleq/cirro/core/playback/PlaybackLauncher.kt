@@ -28,6 +28,17 @@ import javax.inject.Singleton
 @Singleton
 class PlaybackLauncher @Inject constructor() {
 
+    /**
+     * 用户主动开始**普通队列**前的回调（由 `RoamingController` 注册）：用于结束私人漫游，
+     * 并在列表播放计划读取随机状态之前把用户原本的随机/循环设置恢复回来。
+     */
+    @Volatile
+    private var onExternalQueueStart: (() -> Unit)? = null
+
+    fun setExternalQueueStartListener(listener: (() -> Unit)?) {
+        onExternalQueueStart = listener
+    }
+
     /** Plays a single track. */
     fun play(context: Context, track: Track) = play(context, listOf(track), 0)
 
@@ -69,14 +80,27 @@ class PlaybackLauncher @Inject constructor() {
      */
     fun playList(context: Context, tracks: List<Track>, kind: ListPlaybackKind) {
         if (tracks.isEmpty()) return
+        onExternalQueueStart?.invoke()
         val player = PlayerHolder.get(context)
         val plan = planListPlayback(tracks, kind, player.shuffleModeEnabled)
         playInternal(context, plan.tracks, plan.startIndex, plan.shuffleOrder)
     }
 
     /** Plays [tracks] as the queue, starting at [index]. 单曲点播 / 「下一首播放」走这条。 */
-    fun play(context: Context, tracks: List<Track>, index: Int) =
+    fun play(context: Context, tracks: List<Track>, index: Int) {
+        if (tracks.isEmpty()) return
+        onExternalQueueStart?.invoke()
         playInternal(context, tracks, index, shuffleOrder = null)
+    }
+
+    /**
+     * 私人漫游入队：连续电台的队列由 `RoamingController` 维护并增量追加，**不触发**
+     * [onExternalQueueStart]（否则会把自己刚建立的漫游会话停掉）。
+     */
+    fun playRoaming(context: Context, tracks: List<Track>, index: Int = 0) {
+        if (tracks.isEmpty()) return
+        playInternal(context, tracks, index, shuffleOrder = null)
+    }
 
     /**
      * 唯一的入队实现。[shuffleOrder] 非 null 时把它装成 Media3 的随机队列交给播放器。

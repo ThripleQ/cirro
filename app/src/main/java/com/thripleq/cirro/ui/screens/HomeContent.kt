@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -98,6 +99,7 @@ internal fun HomeContent(
     bottomPadding: Dp,
     onPlay: (List<Track>, Int) -> Unit,
     onPlayFeatured: (String) -> Unit,
+    onOpenRoaming: () -> Unit,
     onExpand: (ExpandTarget) -> Unit,
     onWebLogin: () -> Unit,
     onRefresh: () -> Unit,
@@ -179,6 +181,8 @@ internal fun HomeContent(
                             source = it.source,
                             id = it.id,
                             playKind = it.playKind,
+                            heartCover = it.heartCover,
+                            roamCover = it.roamCover,
                             coverPending = it.coverPending,
                         )
                     }
@@ -192,7 +196,8 @@ internal fun HomeContent(
                     avScope = avScope,
                 ) { c, rect, morphable ->
                     if (c.playKind != null) {
-                        onPlayFeatured(c.playKind)
+                        if (c.playKind == HomeViewModel.PLAY_RADIO) onOpenRoaming()
+                        else onPlayFeatured(c.playKind)
                     } else {
                         onExpand(
                             ExpandTarget(c.source, c.id, c.title, c.coverUrl, rect, morph = morphable),
@@ -398,6 +403,8 @@ internal data class KanadeCardModel(
     val playKind: String? = null,
     /** 卡面用内置「心动模式」红心视觉（不依赖封面图）。 */
     val heartCover: Boolean = false,
+    /** 卡面用内置「私人漫游」蓝色视觉（没有上次漫游封面时）。 */
+    val roamCover: Boolean = false,
     /**
      * 卡面**还在路上**（只有「私人漫游 / 相似艺人」会为 true，见
      * [com.thripleq.cirro.ui.home.HomeViewModel.FeaturedCard.coverPending]）：
@@ -595,6 +602,24 @@ private fun KanadeCard(
                 ) {
                     Icon(
                         Icons.Filled.Favorite,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.fillMaxSize(0.42f),
+                    )
+                }
+            } else if (card.roamCover) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF2B6CFF), Color(0xFF67B7FF)),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Radio,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.fillMaxSize(0.42f),

@@ -95,6 +95,7 @@ import com.thripleq.cirro.ui.components.CirroTrialBadge
 import com.thripleq.cirro.ui.components.ShimmerImagePlaceholder
 import com.thripleq.cirro.ui.components.coverSizedUrl
 import com.thripleq.cirro.ui.components.swallowPointerInput
+import com.thripleq.cirro.ui.roaming.RoamingViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
@@ -140,9 +141,14 @@ fun PlayerDock(
     val actionsVm: PlayerActionsViewModel = hiltViewModel()
     val liked by actionsVm.liked.collectAsStateWithLifecycle()
     LaunchedEffect(playerState.trackId) { actionsVm.onTrackChanged(playerState.trackId) }
+    val roamingVm: RoamingViewModel = hiltViewModel()
+    val roaming by roamingVm.state.collectAsStateWithLifecycle()
     val appContext = LocalContext.current.applicationContext
     LaunchedEffect(actionsVm) {
         actionsVm.message.collect { Toast.makeText(appContext, it, Toast.LENGTH_SHORT).show() }
+    }
+    LaunchedEffect(roamingVm) {
+        roamingVm.messages.collect { Toast.makeText(appContext, it, Toast.LENGTH_SHORT).show() }
     }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -376,6 +382,11 @@ fun PlayerDock(
                 onComments = onComments,
                 liked = liked,
                 onToggleLike = actionsVm::toggleLike,
+                roamingMode = roaming.mode,
+                roamingStarting = roaming.starting,
+                roamingStartingMode = roaming.startingMode,
+                onStartRoaming = roamingVm::start,
+                onStopRoaming = roamingVm::stop,
                 modifier = Modifier.fillMaxSize(),
             )
         }

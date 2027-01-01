@@ -220,6 +220,25 @@ internal fun parseBlockSongs(arr: JSONArray?): List<Track> {
 }
 
 /**
+ * 解析私人漫游 `/api/v1/radio/get` 的 `data[]`。
+ *
+ * 返回的是**老格式**歌曲对象（`album`/`artists`/`duration`，[parseTrack] 两套都认），
+ * 没有分页、一次只有 2~3 首；下架占位（id=0）或空名条目跳过，并按 id 去重。
+ */
+internal fun parseRoamingSongs(root: JSONObject): List<Track> {
+    if (root.optInt("code", 200) != 200) return emptyList()
+    val data = root.optJSONArray("data") ?: return emptyList()
+    return buildList {
+        val seen = HashSet<String>()
+        for (i in 0 until data.length()) {
+            val track = parseTrack(data.optJSONObject(i)) ?: continue
+            if (track.id == "0" || track.name.isBlank()) continue
+            if (seen.add(track.id)) add(track)
+        }
+    }
+}
+
+/**
  * 解析心动模式接口 `/api/playmode/intelligence/list` 的 `data[]`。
  *
  * 实测（2026-12，登录态探针）每个元素是包装对象：

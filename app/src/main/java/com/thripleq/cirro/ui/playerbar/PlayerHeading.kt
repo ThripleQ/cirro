@@ -9,24 +9,30 @@ package com.thripleq.cirro.ui.playerbar
  */
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -36,10 +42,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import com.thripleq.cirro.core.model.RoamingMode
 import com.thripleq.cirro.ui.components.CirroPayBadge
 import com.thripleq.cirro.ui.components.rememberVipPayTag
 import com.thripleq.cirro.ui.components.CirroTrialBadge
 import com.thripleq.cirro.ui.components.FadingMarqueeText
+import com.thripleq.cirro.ui.theme.CirroShape
 import com.thripleq.cirro.ui.theme.Motion
 
 /**
@@ -92,6 +100,9 @@ internal fun PlayerHeading(
     commentRect: Rect,
     onCommentBounds: (Rect) -> Unit,
     actionsVisible: Boolean = true,
+    /** 当前私人漫游模式；非 null 且处于全屏时在标题块下方显示可点的模式指示。 */
+    roamingMode: RoamingMode? = null,
+    onRoamingClick: () -> Unit = {},
 ) {
     val actionsAlpha by animateFloatAsState(
         targetValue = if (actionsVisible) 1f else 0f,
@@ -191,6 +202,31 @@ internal fun PlayerHeading(
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+        }
+        if (roamingMode != null && sc > 0.5f && actionsVisible) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .clip(CirroShape.Pill)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .clickable(onClick = onRoamingClick)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Radio,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "私人漫游 · ${roamingMode.label}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                )
             }
         }
     }

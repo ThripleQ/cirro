@@ -80,7 +80,9 @@ import androidx.compose.ui.util.lerp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import com.thripleq.cirro.core.model.RoamingMode
 import com.thripleq.cirro.ui.components.quantizedFontSize
+import com.thripleq.cirro.ui.roaming.RoamingModeSheet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -104,12 +106,18 @@ internal fun PlayerPageContent(
     /** 当前曲目是否已红心。状态与动作由常驻的 [PlayerDock] 持有，这里只消费。 */
     liked: Boolean,
     onToggleLike: () -> Unit,
+    roamingMode: RoamingMode? = null,
+    roamingStarting: Boolean = false,
+    roamingStartingMode: RoamingMode? = null,
+    onStartRoaming: (RoamingMode) -> Unit = {},
+    onStopRoaming: () -> Unit = {},
     /** 歌词页是否在场：上报给壳，壳据此关掉自己的「下滑收起」竖向手势。 */
     onLyricsEngaged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var queueOpen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var roamingSheetOpen by remember { mutableStateOf(false) }
     // 歌词三级状态（用户 2026-10-24 的方案）：封面 → 内联歌词 → 沉浸歌词。
     //   Cover      原版式：封面 + 标题 + 底部控制。点封面（仅全屏档、有曲目）进 Inline。
     //   Inline     标题+歌手常驻顶部（用户 2026-10-24：「标题和艺人名字放高点」），歌词紧接
@@ -395,6 +403,8 @@ internal fun PlayerPageContent(
                         onComments = onComments,
                         commentRect = commentRect,
                         onCommentBounds = { commentRect = it },
+                        roamingMode = roamingMode,
+                        onRoamingClick = { roamingSheetOpen = true },
                     )
                 }
             } else {
@@ -420,6 +430,8 @@ internal fun PlayerPageContent(
                         onComments = onComments,
                         commentRect = commentRect,
                         onCommentBounds = { commentRect = it },
+                        roamingMode = roamingMode,
+                        onRoamingClick = { roamingSheetOpen = true },
                         // 沉浸档：红心/评论淡出但仍占位（见 [PlayerHeading] 的 actionsVisible）。
                         actionsVisible = lyricsStage != LyricsStage.Immersive,
                     )
@@ -476,6 +488,16 @@ internal fun PlayerPageContent(
         }
         if (settingsOpen) {
             PlayerSettingsSheet(onDismiss = { settingsOpen = false })
+        }
+        if (roamingSheetOpen) {
+            RoamingModeSheet(
+                activeMode = roamingMode,
+                starting = roamingStarting,
+                startingMode = roamingStartingMode,
+                onSelect = onStartRoaming,
+                onStop = onStopRoaming,
+                onDismiss = { roamingSheetOpen = false },
+            )
         }
     }
 }

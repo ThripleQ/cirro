@@ -84,6 +84,28 @@ class NetEaseGateway(
         withContext(io) { CirroNative.request(op, args) }
 
     /**
+     * 私人漫游专用：官方漫游模式（FAMILIAR/EXPLORE/42 个 SCENE_RCMD 子模式）只在
+     * 经典 `/weapi/v1/radio/get` 上存在，OpenAPI 的漫游接口只有 `DEFAULT`。
+     * 因此有经典 Cookie 时（即使当前处于 OpenAPI 方案）优先走经典；纯 OpenAPI
+     * 且没有经典登录态时，只能让 OpenAPI 处理默认模式。
+     */
+    suspend fun callRoaming(mode: String, subMode: String, limit: String): ApiResult =
+        withContext(io) {
+            val m = mode.ifBlank { "DEFAULT" }
+            val sub = if (m == "SCENE_RCMD") subMode else ""
+            val args = arrayOf(m, sub, limit)
+            if (!ApiPreferences.isOpenApi(context) || hasClassicCookie()) {
+                val legacy = CirroNative.request(NeteaseOp.RADIO, args)
+                if (!ApiPreferences.isOpenApi(context) || m != "DEFAULT" || legacySucceeded(legacy)) {
+                    return@withContext legacy
+                }
+                val open = openApi.handle(NeteaseOp.RADIO, args).also { logOpenApi(NeteaseOp.RADIO, args, it) }
+                return@withContext if (legacySucceeded(open)) open else legacy
+            }
+            openApi.handle(NeteaseOp.RADIO, args).also { logOpenApi(NeteaseOp.RADIO, args, it) }
+        }
+
+    /**
      * Blocking variant for callers that are already on a background thread and
      * cannot suspend — notably [androidx.media3.datasource.ResolvingDataSource]'s
      * resolver, which runs on ExoPlayer's loading thread and must return a URL

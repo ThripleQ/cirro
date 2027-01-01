@@ -12,6 +12,7 @@ import coil.disk.DiskCache
 import com.thripleq.cirro.core.playback.PlaybackStateStore
 import com.thripleq.cirro.core.playback.PlaybackUrls
 import com.thripleq.cirro.core.playback.PlayerHolder
+import com.thripleq.cirro.core.playback.RoamingController
 import com.thripleq.cirro.core.playback.ScrobbleReporter
 import com.thripleq.cirro.core.startup.StartupGate
 import com.thripleq.cirro.core.update.UpdateManager
@@ -37,6 +38,9 @@ class CirroApplication : Application() {
     lateinit var scrobbleReporter: ScrobbleReporter
 
     /** 开屏的「就绪」判据之一见 [com.thripleq.cirro.core.startup.StartupGate]。 */
+    /** 私人漫游控制器：注册外部播放退出钩子并恢复上次漫游会话。 */
+    @Inject
+    lateinit var roamingController: RoamingController
     @Inject
     lateinit var startupGate: StartupGate
 
@@ -44,6 +48,7 @@ class CirroApplication : Application() {
         super.onCreate()
         PlayerHolder.installUrlSource(playbackUrls)
         PlayerHolder.installScrobbleSink(scrobbleReporter)
+        roamingController.attach()
         if (BuildConfig.DEBUG) enableStrictMode()
         // 封面加载策略对齐成熟 Compose 播放器（InnerTune/ViMusic）的验证过路径：
         // 不预载、不限制并发（Coil 默认线程池 + LRU 已是千万设备验证过的行为）、磁盘缓存兜底。

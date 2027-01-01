@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.thripleq.cirro.core.net.ApiPreferences
 import com.thripleq.cirro.core.net.OpenApiBridge
 import com.thripleq.cirro.core.net.OpenApiClient
+import com.thripleq.cirro.core.playback.RoamingController
 import com.thripleq.cirro.core.repo.AuthRepository
 import com.thripleq.cirro.core.repo.LibraryStateStore
 import com.thripleq.cirro.core.model.ProfileData
@@ -59,6 +60,7 @@ class ProfileViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val openApi: OpenApiClient,
     private val openApiBridge: OpenApiBridge,
+    private val roaming: RoamingController,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -162,6 +164,7 @@ class ProfileViewModel @Inject constructor(
     fun webLoginCookies(cookieStr: String, onDone: (Boolean, String) -> Unit) {
         viewModelScope.launch {
             _busy.value = true
+            roaming.clear()                // 换账号/重新登录：结束上一账号的漫游并清掉记录
             repository.invalidateAccount() // 登录态变了，丢弃账号短缓存与集合副本
             library.invalidate()           // 收藏镜像整份作废，避免下个账号看到上个人的红心
             enterGate.reset()              // 换账号后的第一次可见必须真刷一次
@@ -197,6 +200,7 @@ class ProfileViewModel @Inject constructor(
     fun logout() {
         viewModelScope.launch {
             _busy.value = true
+            roaming.clear()
             auth.clearCookies()
             openApiBridge.clearCaches()
             repository.invalidateAccount()
@@ -213,6 +217,7 @@ class ProfileViewModel @Inject constructor(
     fun onApiModeChanged() {
         qrLoginJob?.cancel()
         _openApiLogin.value = OpenApiLoginUiState()
+        roaming.clear()
         openApiBridge.clearCaches()
         viewModelScope.launch {
             _busy.value = true
@@ -328,6 +333,7 @@ class ProfileViewModel @Inject constructor(
 
     private suspend fun completeOpenApiLogin(): Boolean {
         _busy.value = true
+        roaming.clear()
         openApiBridge.clearCaches()
         repository.invalidateAccount()
         library.invalidate()

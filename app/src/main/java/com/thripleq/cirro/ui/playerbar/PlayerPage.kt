@@ -5,6 +5,7 @@ import com.thripleq.cirro.ui.theme.Motion
 import com.thripleq.cirro.ui.theme.CirroFade
 import com.thripleq.cirro.ui.theme.CirroShape
 import com.thripleq.cirro.ui.theme.SmoothCornerShape
+import com.thripleq.cirro.core.model.RoamingMode
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateFloatAsState
@@ -99,6 +100,11 @@ internal fun PlayerPage(
     /** 当前曲目是否已红心（状态归 [PlayerDock] 管，这里只负责画和转发点击）。 */
     liked: Boolean,
     onToggleLike: () -> Unit,
+    roamingMode: RoamingMode? = null,
+    roamingStarting: Boolean = false,
+    roamingStartingMode: RoamingMode? = null,
+    onStartRoaming: (RoamingMode) -> Unit = {},
+    onStopRoaming: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -451,6 +457,11 @@ internal fun PlayerPage(
                 onComments = onComments,
                 liked = liked,
                 onToggleLike = onToggleLike,
+                roamingMode = roamingMode,
+                roamingStarting = roamingStarting,
+                roamingStartingMode = roamingStartingMode,
+                onStartRoaming = onStartRoaming,
+                onStopRoaming = onStopRoaming,
                 onLyricsEngaged = { lyricsEngaged = it },
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha },
             )
