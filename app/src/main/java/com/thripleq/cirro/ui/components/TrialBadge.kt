@@ -7,9 +7,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.thripleq.cirro.ui.theme.CirroPay
 import com.thripleq.cirro.ui.theme.CirroShape
 
 /**
@@ -23,22 +25,24 @@ import com.thripleq.cirro.ui.theme.CirroShape
  *
  * | | 出现在 | 语义 | 颜色 |
  * |---|---|---|---|
- * | [CirroPayBadge] VIP | 曲目列表行、**播放条 / 播放页** | 静态属性（这首歌要会员） | `onSurfaceVariant` 灰 |
- * | 本标 「试听」 | **播放条 / 播放页** | 正在发生的临时状态（你现在只能听 30 秒） | `tertiary` 暖金 |
+ * | [CirroPayBadge] VIP | 曲目列表行、**播放条 / 播放页** | 静态属性（这首歌要会员 / 已有会员） | 红 / 蓝 |
+ * | 本标 「试听」 | **播放条 / 播放页** | 正在发生的临时状态（你现在只能听 30 秒） | 蓝 |
  *
  * 播放器里两枚标**同时出现**（VIP 在左、试听在右），不是二选一：VIP 说的是「这首歌
  * 要会员」，试听说的是「你现在只拿到 30 秒」，丢掉任何一枚都少一半信息 —— 尤其
  * 试听片段本身不会告诉用户它为什么短。列表行不挂「试听」：那里没有「正在播」的
  * 语境，且试听是播放态而非曲目属性。
  *
- * 用 `tertiary` 而不是 `primary`：主色红在这套主题里已经被**红心（喜欢）**占用
- * （`CirroLightColors.primary` = 0xFFC92027，即实测的红心色 rgb(201,32,39)），
- * 一枚红色的「试听」会和「已喜欢」撞。暖金在明暗两套里分别是 0xFF604100 / 0xFFE3B56D，
- * 对各自底色的对比度都够，不需要再按底色分档（`tertiary` 本身已随主题换值）。
+ * 颜色用与已购 PAY / 有会员 VIP 同一档蓝（[CirroPay.OwnedLight] / [CirroPay.OwnedDark]），
+ * 按所在底色明暗取档 —— 与需要开通/购买的红色徽标一眼区分。
  */
 @Composable
 fun CirroTrialBadge(modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.tertiary
+    val color = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+        CirroPay.OwnedDark
+    } else {
+        CirroPay.OwnedLight
+    }
     Text(
         text = "试听",
         color = color,
