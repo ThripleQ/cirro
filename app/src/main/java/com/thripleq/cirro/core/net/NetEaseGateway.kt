@@ -95,7 +95,7 @@ class NetEaseGateway(
                         val quality = args.getOrElse(1) { "" }
                         val classicId = classicIdFor(args.getOrElse(0) { "" }, args.getOrElse(2) { "" })
                         if (classicId.isNotEmpty()) {
-                            val legacy = CirroNative.request(op, classicId, quality)
+                            val legacy = CirroNative.request(op, arrayOf(classicId, quality))
                             if (hasPlayableUrl(legacy)) return legacy
                         }
                     }
