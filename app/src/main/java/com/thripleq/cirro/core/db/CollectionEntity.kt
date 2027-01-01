@@ -82,6 +82,8 @@ data class CollectionTrackEntity(
      * 经典接口没有 → `''`；加列迁移见 [CirroDatabase.MIGRATION_3_4]。
      */
     val originalId: String,
+    /** OpenAPI 歌曲对象 `payed` 推出的已购标记（见 [com.thripleq.cirro.core.model.Track.owned]）。 */
+    val owned: Boolean,
 )
 
 /** 壳 + 曲目的一次查询结果。 */

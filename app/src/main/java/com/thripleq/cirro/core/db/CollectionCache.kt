@@ -42,6 +42,7 @@ class CollectionCache @Inject constructor(
                     albumId = t.albumId,
                     fee = t.fee,
                     originalId = t.originalId,
+                    owned = t.owned,
                 )
             },
             subscribed = c.subscribed,
@@ -66,6 +67,7 @@ class CollectionCache @Inject constructor(
                     fee = t.fee,
                     albumId = t.albumId,
                     originalId = t.originalId,
+                    owned = t.owned,
                 )
             },
         )

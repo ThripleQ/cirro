@@ -78,6 +78,7 @@ internal object PlaybackStateStore {
                         put("album", t.albumName)
                         put("fee", t.fee)
                         put("orig", t.originalId)
+                        put("owned", t.owned)
                     },
                 )
             }
@@ -132,6 +133,7 @@ internal object PlaybackStateStore {
                             // 旧快照没有 orig → 空串；下次从列表重排队列时补上。
                             originalId = o.optString("orig")
                                 .takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
+                            owned = o.optBoolean("owned", false),
                         ),
                     )
                 }

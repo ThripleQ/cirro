@@ -18,16 +18,29 @@ internal fun openApiSongFee(raw: JSONObject): Int {
         else -> null
     }
     if (explicit != null && explicit > 0) return explicit
-    val hasVipPlay = raw.has("vipPlayFlag") && !raw.isNull("vipPlayFlag")
-    val vip = if (hasVipPlay) raw.optBoolean("vipPlayFlag", false)
-    else raw.optBoolean("vipFlag", false)
+    // vipFlag：是否需要 VIP 才能播放/下载；vipPlayFlag 是更细的播放权限。任一为真都按 VIP 档。
+    val vip = raw.optBoolean("vipFlag", false) || raw.optBoolean("vipPlayFlag", false)
     val pay = raw.optBoolean("payPlayFlag", false)
     return when {
         vip -> 1
         pay -> 4
-        explicit != null -> 0
         else -> 0
     }
+}
+
+/**
+ * 当前账号是否已购这首歌：OpenAPI 官方 FAQ 口径 `payed.singlePayed == 1 || payed.albumPayed == 1`。
+ * 只认歌曲对象里内嵌的 `payed`（已授权接口都会带）；已购列表接口个人应用未授权（300）。
+ */
+internal fun openApiOwned(raw: JSONObject): Boolean {
+    val payed = raw.optJSONObject("payed") ?: return false
+    fun flag(key: String): Boolean = when (val v = payed.opt(key)) {
+        is Number -> v.toInt() != 0
+        is Boolean -> v
+        is String -> v.trim() == "1" || v.trim().equals("true", ignoreCase = true)
+        else -> false
+    }
+    return flag("singlePayed") || flag("albumPayed")
 }
 
 /**

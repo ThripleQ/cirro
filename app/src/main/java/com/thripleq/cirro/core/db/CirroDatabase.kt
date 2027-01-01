@@ -67,16 +67,19 @@ abstract class CirroDatabase : RoomDatabase() {
         }
 
         /**
-         * v3 → v4：`collection_track` 加 `originalId` 列，并清空所有壳的指纹。
+         * v3 → v4：`collection_track` 加 `originalId` / `owned` 列，并清空所有壳的指纹。
          *
-         * 同 [MIGRATION_2_3] 的理由：旧曲目行默认 `''`，而指纹相同会让刷新器直接复用旧行，
-         * 永远补不上 OpenAPI 的 `originalId`（播放缓存键对不上旧缓存）。清空指纹后下次进
-         * 页面做一次全量，把数字 id 写进来；曲目行仍保留先渲染。
+         * 同 [MIGRATION_2_3] 的理由：旧曲目行默认值 `''`/`0`，而指纹相同会让刷新器直接复用
+         * 旧行，永远补不上 OpenAPI 的 `originalId`（播放缓存键对不上旧缓存）与 `payed`
+         * （已购蓝 PAY 徽标）。清空指纹后下次进页面做一次全量，把两列补齐；曲目行仍保留先渲染。
          */
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE collection_track ADD COLUMN originalId TEXT NOT NULL DEFAULT ''",
+                )
+                db.execSQL(
+                    "ALTER TABLE collection_track ADD COLUMN owned INTEGER NOT NULL DEFAULT 0",
                 )
                 db.execSQL("UPDATE collection SET track_fingerprint = ''")
             }

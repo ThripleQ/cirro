@@ -20,9 +20,19 @@ class OpenApiMappingTest {
         // album/song/list/get/v3 的响应没有 songFee，但有 vipFlag/vipPlayFlag。
         assertThat(openApiSongFee(JSONObject("""{"vipFlag":true,"vipPlayFlag":true}"""))).isEqualTo(1)
         assertThat(openApiSongFee(JSONObject("""{"vipFlag":true}"""))).isEqualTo(1)
-        assertThat(openApiSongFee(JSONObject("""{"vipFlag":true,"vipPlayFlag":false}"""))).isEqualTo(0)
+        // vipFlag 本身就表示“需要 VIP 才能播放/下载”，不因 vipPlayFlag=false 掉档。
+        assertThat(openApiSongFee(JSONObject("""{"vipFlag":true,"vipPlayFlag":false}"""))).isEqualTo(1)
         assertThat(openApiSongFee(JSONObject("""{"payPlayFlag":true}"""))).isEqualTo(4)
         assertThat(openApiSongFee(JSONObject("""{"songFee":0,"vipFlag":true,"vipPlayFlag":true}"""))).isEqualTo(1)
+    }
+
+    @Test
+    fun owned_readsSingleOrAlbumPayed() {
+        assertThat(openApiOwned(JSONObject("""{"payed":{"payed":3,"singlePayed":1,"albumPayed":0}}"""))).isTrue()
+        assertThat(openApiOwned(JSONObject("""{"payed":{"payed":5,"singlePayed":0,"albumPayed":1}}"""))).isTrue()
+        assertThat(openApiOwned(JSONObject("""{"payed":{"payed":0,"singlePayed":0,"albumPayed":0}}"""))).isFalse()
+        assertThat(openApiOwned(JSONObject("""{"payed":null}"""))).isFalse()
+        assertThat(openApiOwned(JSONObject("""{}"""))).isFalse()
     }
 
     @Test

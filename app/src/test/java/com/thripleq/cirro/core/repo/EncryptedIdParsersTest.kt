@@ -31,7 +31,8 @@ class EncryptedIdParsersTest {
                   "album": {"id": "$albumId", "name": "紫荆花盛开"},
                   "coverImgUrl": "http://p1.music.126.net/b.jpg",
                   "songFee": 8,
-                  "originalId": 1974443814
+                  "originalId": 1974443814,
+                  "owned": true
                 }
                 """.trimIndent(),
             ),
@@ -39,6 +40,8 @@ class EncryptedIdParsersTest {
         assertThat(t.id).isEqualTo(songId)
         // originalId 用于复用旧方案按数字 id 建立的音频缓存键。
         assertThat(t.originalId).isEqualTo("1974443814")
+        // OpenAPI payed.singlePayed/albumPayed 推出来的逐曲已购标记。
+        assertThat(t.owned).isTrue()
         assertThat(t.albumId).isEqualTo(albumId)
         assertThat(t.artist).isEqualTo("李荣浩")
         assertThat(t.albumName).isEqualTo("紫荆花盛开")

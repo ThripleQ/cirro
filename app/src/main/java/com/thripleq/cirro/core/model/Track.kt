@@ -38,4 +38,10 @@ data class Track(
      * 经典接口没有这个字段 → 空串（缓存键继续用 [id]）。
      */
     val originalId: String = "",
+    /**
+     * 歌曲对象自带的已购状态：OpenAPI 的 `payed.singlePayed == 1 || payed.albumPayed == 1`。
+     * 个人应用未授权已购列表接口，靠这个字段也能给已购曲目标蓝 PAY；经典接口无此字段
+     * → false，仍以 `LibraryStateStore` 的已购集合为准（[com.thripleq.cirro.ui.components.OwnedTracks.owns] 两者取并）。
+     */
+    val owned: Boolean = false,
 )

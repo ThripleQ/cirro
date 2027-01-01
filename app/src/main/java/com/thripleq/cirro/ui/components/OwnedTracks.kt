@@ -26,7 +26,8 @@ data class OwnedTracks(
     val albums: Set<String> = emptySet(),
 ) {
     fun owns(track: Track): Boolean =
-        (track.id.isNotEmpty() && track.id in songs) ||
+        track.owned ||
+            (track.id.isNotEmpty() && track.id in songs) ||
             (track.albumId.isNotEmpty() && track.albumId in albums)
 
     companion object {
@@ -57,7 +58,7 @@ fun rememberPayTags(track: Track): List<PayTag> {
     // 就是每次重组都再算一遍 owns() + 再建一个 listOf()。（开了 Strong Skipping，新 List
     // 靠 equals 仍能跳过下层，所以它不是掉帧主因 —— 但名字承诺了就得兑现，且省掉这堆分配。）
     // key 用 `owned` 而不是它的字段：OwnedTracks 是 data class，equals 即结构相等。
-    return remember(owned, track.id, track.fee, track.albumId) {
+    return remember(owned, track.id, track.fee, track.albumId, track.owned) {
         payTagsOf(track.fee, owned.owns(track))
     }
 }
