@@ -56,11 +56,21 @@ fun parseTrack(o: JSONObject?): Track? {
         albumName = al?.optString("name") ?: "",
         albumId = al?.idString("id") ?: "",
         // 老端点没有这个字段 → 0（不画徽标），与「免费」同形，可接受。
-        // OpenAPI 歌曲对象用 songFee；两者都认。
-        fee = when {
-            o.has("fee") -> o.optInt("fee", 0)
-            o.has("songFee") -> o.optInt("songFee", 0)
-            else -> 0
+        // OpenAPI 歌曲对象用 songFee；部分列表（如 album/song/list/get/v3）不带
+        // songFee 只有 vipFlag/vipPlayFlag，按 VIP/付费标记补出档位。
+        fee = run {
+            val explicit = when {
+                o.has("fee") && !o.isNull("fee") -> o.optInt("fee", 0)
+                o.has("songFee") && !o.isNull("songFee") -> o.optInt("songFee", 0)
+                else -> null
+            }
+            when {
+                explicit != null && explicit > 0 -> explicit
+                o.optBoolean("vipPlayFlag", false) -> 1
+                !o.has("vipPlayFlag") && o.optBoolean("vipFlag", false) -> 1
+                o.optBoolean("payPlayFlag", false) -> 4
+                else -> explicit ?: 0
+            }
         },
     )
 }

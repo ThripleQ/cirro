@@ -45,6 +45,28 @@ class EncryptedIdParsersTest {
     }
 
     @Test
+    fun parseTrack_derivesFeeFromOpenApiFlagsWhenSongFeeMissing() {
+        val vip = parseTrack(
+            JSONObject(
+                """{"id":"$songId","name":"vip","vipFlag":true,"vipPlayFlag":true,"playFlag":true}""",
+            ),
+        )!!
+        assertThat(vip.fee).isEqualTo(1)
+        val pay = parseTrack(
+            JSONObject(
+                """{"id":"$songId","name":"pay","vipFlag":false,"vipPlayFlag":false,"payPlayFlag":true}""",
+            ),
+        )!!
+        assertThat(pay.fee).isEqualTo(4)
+        val free = parseTrack(
+            JSONObject(
+                """{"id":"$songId","name":"free","vipFlag":true,"vipPlayFlag":false,"songFee":8}""",
+            ),
+        )!!
+        assertThat(free.fee).isEqualTo(8)
+    }
+
+    @Test
     fun parsePlaylistObject_keepsOpaqueIdsAndFingerprintsThem() {
         val playlist = JSONObject(
             """

@@ -194,10 +194,16 @@ fun CirroApp(startupReady: Boolean = true) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
 
+    // 顶栏 tab 用「类型化路由 + 备用 route 串」双判定：hasRoute 在个别构建/混淆下
+    // 可能匹配不到 object 路由，单靠它会让某个 tab 一直落进 lastTab，按钮不亮。
+    val route = destination?.route.orEmpty()
     val currentTab = when {
-        destination?.hasRoute<Home>() == true -> BottomTab.ExploreTab
-        destination?.hasRoute<Search>() == true -> BottomTab.SearchTab
-        destination?.hasRoute<Profile>() == true -> BottomTab.ProfileTab
+        destination?.hasRoute<Home>() == true || route.endsWith("Home") ->
+            BottomTab.ExploreTab
+        destination?.hasRoute<Search>() == true || route.endsWith("Search") ->
+            BottomTab.SearchTab
+        destination?.hasRoute<Profile>() == true || route.endsWith("Profile") ->
+            BottomTab.ProfileTab
         else -> null
     }
     // 详情页时保持进入前的 tab，避免导航高亮闪到探索。

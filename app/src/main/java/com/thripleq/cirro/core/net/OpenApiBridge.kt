@@ -12,9 +12,10 @@ import javax.inject.Singleton
  * 把 Cirro 既有的 [NeteaseOp] 调用翻译成开放平台 OpenAPI 调用，再把 OpenAPI 的返回
  * 拼回经典接口的 JSON 结构。仓库层与 UI 不需要知道底层是哪套 API 方案。
  *
- * 覆盖范围以个人开发者在控制台可用的接口为准：歌单/专辑/歌曲/歌词/搜索/红心/资料/
- * 雷达歌单/每日推荐/私人漫游/相似歌曲/曲风标签等。未获授权的功能（排行榜、歌手详情、
- * 电台详情、专辑/歌单收藏、评论点赞、已购列表等）返回明确失败或空结果，不崩。
+ * 覆盖范围以个人开发者在控制台可用的接口为准：歌单/专辑/歌曲/歌词（含逐字）/搜索/
+ * 红心/资料与会员/已购单曲与专辑/排行榜/歌手详情与作品/专辑与歌单收藏/推荐歌单/
+ * 雷达歌单/每日推荐/私人漫游/相似歌曲/曲风与标签歌单/评论等。未获授权的功能
+ * （电台详情、评论点赞等）返回明确失败或空结果，不崩。
  */
 @Singleton
 class OpenApiBridge @Inject constructor(
@@ -31,18 +32,24 @@ class OpenApiBridge @Inject constructor(
 
     @Volatile private var radarCache: Pair<Long, JSONArray>? = null
     @Volatile private var dailyCache: Pair<Long, JSONArray>? = null
+    @Volatile private var recommendCache: Pair<Long, JSONArray>? = null
     @Volatile private var tagCache: Pair<Long, JSONArray>? = null
 
     /** 歌曲/搜索里顺带见到的艺人资料（id/name/picUrl），用于拼歌手页头部。 */
     private val artistMeta = ConcurrentHashMap<String, JSONObject>()
+
+    /** OpenAPI 曲风标签 id → 名称；stylePlaylists/styleSongs 用标签名调用对应接口。 */
+    private val tagNames = ConcurrentHashMap<String, String>()
 
     /** 退出登录/切换方案或凭据后清掉与账号相关的内存缓存。 */
     fun clearCaches() {
         synchronized(songCache) { songCache.clear() }
         playlistSongsCache.clear()
         artistMeta.clear()
+        tagNames.clear()
         radarCache = null
         dailyCache = null
+        recommendCache = null
         tagCache = null
     }
 
@@ -55,27 +62,25 @@ class OpenApiBridge @Inject constructor(
             NeteaseOp.SEARCH -> search(args)
             NeteaseOp.RECOMMEND_RESOURCE -> radarPlaylists()
             NeteaseOp.SONG_URL_V1 -> songUrl(args)
-            NeteaseOp.SONG_PURCHASED -> okJson { put("data", JSONObject().put("list", JSONArray())) }
-            NeteaseOp.ALBUM_PURCHASED -> okJson { put("paidAlbums", JSONArray()) }
+            NeteaseOp.SONG_PURCHASED -> songPurchased(args)
+            NeteaseOp.ALBUM_PURCHASED -> albumPurchased(args)
             NeteaseOp.ALBUM_DETAIL -> albumDetail(args.getOrElse(0) { "" })
             NeteaseOp.SONG_DETAIL -> songDetail(args.getOrElse(0) { "" })
             NeteaseOp.PLAYLIST_DETAIL -> playlistDetail(args)
             NeteaseOp.USER_PLAYLIST -> userPlaylists()
             NeteaseOp.LYRIC -> lyric(args.getOrElse(0) { "" })
-            NeteaseOp.TOPLIST_DETAIL -> okJson { put("list", JSONArray()) }
+            NeteaseOp.TOPLIST_DETAIL -> topList()
             NeteaseOp.RECOMMEND_SONGS -> dailySongs()
-            NeteaseOp.RECOMMEND_PLAYLISTS -> radarPlaylists()
+            NeteaseOp.RECOMMEND_PLAYLISTS -> recommendPlaylists(args)
             NeteaseOp.USER_ACCOUNT -> account()
             NeteaseOp.LIKE_LIST -> likeList()
-            NeteaseOp.PLAYLIST_SUBSCRIBE, NeteaseOp.ALBUM_SUBSCRIBE, NeteaseOp.COMMENT_LIKE ->
-                fail(400, "当前 API 方案（开放平台个人应用）不支持该操作")
+            NeteaseOp.PLAYLIST_SUBSCRIBE -> subscribePlaylist(args)
+            NeteaseOp.ALBUM_SUBSCRIBE -> subscribeAlbum(args)
+            NeteaseOp.COMMENT_LIKE -> fail(400, "当前 API 方案（开放平台个人应用）不支持评论点赞")
             NeteaseOp.ARTIST_SONGS -> artistSongs(args)
             NeteaseOp.ARTIST_DETAIL -> artistDetail(args.getOrElse(0) { "" })
-            NeteaseOp.ARTIST_ALBUMS -> okJson { put("hotAlbums", JSONArray()) }
-            NeteaseOp.ARTIST_DESC -> okJson {
-                put("briefDesc", "")
-                put("introduction", JSONArray())
-            }
+            NeteaseOp.ARTIST_ALBUMS -> artistAlbums(args)
+            NeteaseOp.ARTIST_DESC -> artistDesc(args.getOrElse(0) { "" })
             NeteaseOp.RADIO_DETAIL, NeteaseOp.RADIO_PROGRAMS ->
                 fail(404, "当前 API 方案（开放平台个人应用）不支持该功能")
             NeteaseOp.COMMENTS -> comments(args, hot = false)
@@ -110,7 +115,7 @@ class OpenApiBridge @Inject constructor(
                 val resp = client.call(
                     PATH_SEARCH_SONG,
                     JSONObject().put("keyword", keyword).put("limit", limit).put("offset", offset),
-                    OpenApiClient.Auth.USER,
+                    OpenApiClient.Auth.OPTIONAL,
                 )
                 if (!resp.ok) return mapError(resp)
                 val data = resp.dataObject()
@@ -126,7 +131,7 @@ class OpenApiBridge @Inject constructor(
                 val resp = client.call(
                     PATH_SEARCH_ALBUM,
                     JSONObject().put("keyword", keyword).put("limit", limit).put("offset", offset),
-                    OpenApiClient.Auth.USER,
+                    OpenApiClient.Auth.OPTIONAL,
                 )
                 if (!resp.ok) return mapError(resp)
                 val records = resp.dataObject()?.optJSONArray("records") ?: JSONArray()
@@ -147,7 +152,7 @@ class OpenApiBridge @Inject constructor(
                 val resp = client.call(
                     PATH_SEARCH_PLAYLIST,
                     JSONObject().put("keyword", keyword).put("limit", limit).put("offset", offset),
-                    OpenApiClient.Auth.USER,
+                    OpenApiClient.Auth.OPTIONAL,
                 )
                 if (!resp.ok) return mapError(resp)
                 val records = resp.dataObject()?.optJSONArray("records") ?: JSONArray()
@@ -165,39 +170,43 @@ class OpenApiBridge @Inject constructor(
                 return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
             }
             "100" -> {
-                // 个人应用没有单独的歌手搜索接口，综合搜索里有 artists 列表。
                 val resp = client.call(
-                    PATH_COMPLEX_SEARCH,
-                    JSONObject().put("keyword", keyword),
-                    OpenApiClient.Auth.USER,
+                    PATH_SEARCH_ARTIST,
+                    JSONObject()
+                        .put("keyword", keyword)
+                        .put("limit", limit)
+                        .put("offset", offset)
+                        .put("identityFlag", false)
+                        .put("subCountFlag", false),
+                    OpenApiClient.Auth.OPTIONAL,
                 )
                 if (!resp.ok) return mapError(resp)
-                val arr = resp.dataObject()?.optJSONArray("artists") ?: JSONArray()
+                val data = resp.dataObject()
+                val records = data?.optJSONArray("records") ?: JSONArray()
                 val artists = JSONArray()
-                var added = 0
-                for (i in 0 until arr.length()) {
-                    if (added >= limit) break
-                    if (i < offset) continue
-                    val o = arr.optJSONObject(i) ?: continue
+                for (i in 0 until records.length()) {
+                    val o = records.optJSONObject(i) ?: continue
                     val id = idOf(o, "id")
                     if (id.isEmpty()) continue
                     val name = strOf(o, "name")
                     val pic = strOf(o, "coverImgUrl")
                         .ifBlank { strOf(o, "picUrl") }
                         .ifBlank { strOf(o, "avatarUrl") }
+                    val alias = JSONArray()
+                    strOf(o, "transName").takeIf { it.isNotEmpty() }?.let { alias.put(it) }
                     val artist = JSONObject()
                         .put("id", id)
                         .put("name", name)
                         .put("picUrl", pic)
                         .put("albumSize", longOf(o, "albumSize", 0L))
                         .put("musicSize", longOf(o, "musicSize", 0L))
-                        .put("alias", o.optJSONArray("alias") ?: JSONArray())
+                        .put("alias", alias)
                     artists.put(artist)
                     rememberArtist(id, name, pic)
-                    added++
                 }
+                val count = longOf(data, "recordCount", artists.length().toLong())
                 val root = JSONObject().put("code", 200)
-                root.put("result", JSONObject().put("artists", artists).put("artistCount", artists.length()))
+                root.put("result", JSONObject().put("artists", artists).put("artistCount", count))
                 return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
             }
             else -> {
@@ -222,8 +231,7 @@ class OpenApiBridge @Inject constructor(
         val uid = stableNumericId(pid)
         val nickname = strOf(data, "nickname")
         val avatar = strOf(data, "avatarUrl")
-        val vipDetail = data.optJSONArray("vipDetail")
-        val vipType = if (vipDetail != null && vipDetail.length() > 0) 11L else 0L
+        val vipType = openApiVipType(data)
         val root = JSONObject().put("code", 200)
         root.put(
             "account",
@@ -255,6 +263,81 @@ class OpenApiBridge @Inject constructor(
             legacyPlaylist(subed.optJSONObject(i), subscribedOverride = true)?.let { playlists.put(it) }
         }
         val root = JSONObject().put("code", 200).put("playlist", playlists)
+        return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    /**
+     * 已购单曲：`/openapi/music/basic/song/paid/get`。
+     * 仓库层（我的页 / 已购徽标镜像）按经典接口形状读取 `data.list[].songId/id`，
+     * 这里把 OpenAPI 歌曲对象补齐成旧购买记录字段（songId/artistName/picUrl/albumId）。
+     */
+    private fun songPurchased(args: Array<out String>): ApiResult {
+        if (!client.isUserLoggedIn()) return fail(301, "未登录")
+        val limit = args.getOrElse(0) { "100" }.toIntOrNull()?.coerceIn(1, 500) ?: 100
+        val offset = args.getOrElse(1) { "0" }.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val resp = client.call(
+            PATH_SONG_PAID,
+            JSONObject().put("offset", offset).put("limit", limit),
+            OpenApiClient.Auth.USER,
+        )
+        if (!resp.ok) return mapError(resp)
+        val data = resp.dataObject()
+        val records = data?.optJSONArray("records") ?: JSONArray()
+        val list = JSONArray()
+        for (i in 0 until records.length()) {
+            val raw = records.optJSONObject(i) ?: continue
+            val legacy = legacySong(raw) ?: continue
+            val id = legacy.optString("id")
+            val al = legacy.optJSONObject("al")
+            val ar = legacy.optJSONArray("ar")
+            val joinedArtist = buildString {
+                if (ar != null) for (j in 0 until ar.length()) {
+                    val name = ar.optJSONObject(j)?.optString("name").orEmpty()
+                    if (name.isNotBlank()) {
+                        if (isNotEmpty()) append('/')
+                        append(name)
+                    }
+                }
+            }
+            legacy.put("songId", id)
+            legacy.put("artistName", strOf(raw, "artistName").ifBlank { joinedArtist })
+            legacy.put("picUrl", al?.optString("picUrl").orEmpty())
+            legacy.put("albumName", al?.optString("name").orEmpty())
+            legacy.put("albumId", al?.optString("id").orEmpty())
+            list.put(legacy)
+        }
+        val total = longOf(data, "recordCount", list.length().toLong())
+        val root = JSONObject().put("code", 200).put("total", total)
+        root.put("data", JSONObject().put("list", list).put("recordCount", total))
+        return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    /** 已购数字专辑：`/openapi/music/basic/album/paid/get/v2`。 */
+    private fun albumPurchased(args: Array<out String>): ApiResult {
+        if (!client.isUserLoggedIn()) return fail(301, "未登录")
+        val limit = args.getOrElse(0) { "100" }.toIntOrNull()?.coerceIn(1, 500) ?: 100
+        val offset = args.getOrElse(1) { "0" }.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val resp = client.call(
+            PATH_ALBUM_PAID,
+            JSONObject().put("offset", offset).put("limit", limit),
+            OpenApiClient.Auth.USER,
+        )
+        if (!resp.ok) return mapError(resp)
+        val data = resp.dataObject()
+        val records = data?.optJSONArray("records") ?: JSONArray()
+        val paid = JSONArray()
+        for (i in 0 until records.length()) {
+            val legacy = legacyAlbum(records.optJSONObject(i)) ?: continue
+            val artistName = legacy.optJSONArray("artists")
+                ?.optJSONObject(0)?.optString("name").orEmpty()
+            legacy.put("albumId", legacy.optString("id"))
+            legacy.put("albumName", legacy.optString("name"))
+            legacy.put("cover", legacy.optString("coverImgUrl"))
+            legacy.put("artist", JSONObject().put("name", artistName))
+            paid.put(legacy)
+        }
+        val total = longOf(data, "recordCount", paid.length().toLong())
+        val root = JSONObject().put("code", 200).put("total", total).put("paidAlbums", paid)
         return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
     }
 
@@ -332,7 +415,7 @@ class OpenApiBridge @Inject constructor(
         val resp = client.call(
             PATH_PLAYLIST_DETAIL,
             JSONObject().put("playlistId", id),
-            OpenApiClient.Auth.USER,
+            OpenApiClient.Auth.OPTIONAL,
         )
         if (!resp.ok) return mapError(resp)
         val data = resp.dataObject() ?: return fail(404, "歌单不存在")
@@ -379,7 +462,7 @@ class OpenApiBridge @Inject constructor(
                     .put("playlistId", playlistId)
                     .put("limit", PAGE_LIMIT)
                     .put("offset", offset),
-                OpenApiClient.Auth.USER,
+                OpenApiClient.Auth.OPTIONAL,
             )
             if (!resp.ok) {
                 return if (offset == 0) Pair(null, resp) else Pair(songs, null)
@@ -411,14 +494,14 @@ class OpenApiBridge @Inject constructor(
         val detailResp = client.call(
             PATH_ALBUM_DETAIL,
             JSONObject().put("albumId", albumId).put("descFlag", true),
-            OpenApiClient.Auth.USER,
+            OpenApiClient.Auth.OPTIONAL,
         )
         if (!detailResp.ok) return mapError(detailResp)
         val album = detailResp.dataObject() ?: return fail(404, "专辑不存在")
         val songsResp = client.call(
             PATH_ALBUM_SONGS,
             JSONObject().put("albumId", albumId),
-            OpenApiClient.Auth.USER,
+            OpenApiClient.Auth.OPTIONAL,
         )
         if (!songsResp.ok) return mapError(songsResp)
         val rawSongs = songsResp.dataArray() ?: JSONArray()
@@ -446,25 +529,32 @@ class OpenApiBridge @Inject constructor(
     private fun songDetail(idsArg: String): ApiResult {
         val ids = idsArg.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         if (ids.isEmpty()) return okJson { put("songs", JSONArray()) }
-        val songs = JSONArray()
+        val resolved = LinkedHashMap<String, JSONObject>()
+        val missing = ArrayList<String>()
         for (id in ids) {
             val cached = cachedSong(id)
-            if (cached != null) {
-                songs.put(JSONObject(cached.toString()))
-                continue
-            }
+            if (cached != null) resolved[id] = JSONObject(cached.toString()) else missing.add(id)
+        }
+        var firstError: OpenApiClient.OpenApiResponse? = null
+        for (batch in missing.chunked(200)) {
             val resp = client.call(
-                PATH_SONG_DETAIL,
-                JSONObject().put("songId", id).put("withUrl", false),
-                OpenApiClient.Auth.USER,
+                PATH_SONG_LIST,
+                JSONObject().put("songIdList", JSONArray(batch)),
+                OpenApiClient.Auth.OPTIONAL,
             )
             if (!resp.ok) {
-                if (songs.length() == 0) return mapError(resp)
+                if (firstError == null) firstError = resp
                 continue
             }
-            val data = resp.dataObject() ?: continue
-            legacySong(data)?.let { songs.put(it) }
+            val arr = resp.dataArray() ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val legacy = legacySong(arr.optJSONObject(i)) ?: continue
+                resolved[legacy.optString("id")] = JSONObject(legacy.toString())
+            }
         }
+        val songs = JSONArray()
+        for (id in ids) resolved[id]?.let { songs.put(it) }
+        if (songs.length() == 0 && firstError != null) return mapError(firstError)
         val root = JSONObject().put("code", 200).put("songs", songs)
         return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
     }
@@ -473,50 +563,97 @@ class OpenApiBridge @Inject constructor(
         val songId = args.getOrElse(0) { "" }
         if (songId.isEmpty()) return okJson { put("data", JSONArray()) }
         val quality = args.getOrElse(1) { "standard" }
-        val biz = JSONObject().put("songId", songId).put("withUrl", true)
-        when (quality) {
-            "lossless" -> biz.put("bitrate", 999)
-            "exhigh" -> biz.put("bitrate", 320)
-            "hires" -> biz.put("bitrate", 1999)
-            else -> biz.put("bitrate", 128)
+        val bitrate = when (quality) {
+            "lossless" -> 999
+            "exhigh" -> 320
+            "higher" -> 192
+            "hires" -> 1999
+            else -> 128
         }
-        val resp = client.call(PATH_SONG_DETAIL, biz, OpenApiClient.Auth.USER)
-        if (!resp.ok) return mapError(resp)
-        val data = resp.dataObject() ?: return okJson { put("data", JSONArray()) }
-        // 顺手缓存歌曲详情，后续列表/喜欢补档位可直接复用。
-        legacySong(data)?.let { cacheSong(it) }
-        val url = strOf(data, "playUrl")
-        val item = JSONObject()
-        if (url.isNotBlank()) item.put("url", url) else item.put("url", JSONObject.NULL)
-        item.put("br", longOf(data, "br", 0L))
-        item.put("size", longOf(data, "songSize", 0L))
-        item.put("level", strOf(data, "level"))
-        item.put("type", strOf(data, "type"))
-        val ft = data.optJSONObject("freeTrail")
-        if (ft != null) {
-            val start = longOf(ft, "start", -1L)
-            val end = longOf(ft, "end", -1L)
-            if (start >= 0 && end > start) {
-                item.put("freeTrialInfo", JSONObject().put("start", start).put("end", end))
+        // 优先走专门的播放地址接口：按文档它会在指定码率不可用时自动降级，
+        // 并下发可播/试听信息。song/detail 的 withUrl 只作为兜底（有些账号/接口
+        // 组合下详情接口不给非已购歌曲的地址）。
+        val playResp = client.call(
+            PATH_SONG_PLAYURL,
+            JSONObject().put("songId", songId).put("bitrate", bitrate),
+            OpenApiClient.Auth.OPTIONAL,
+        )
+        var item: JSONObject? = null
+        if (playResp.ok) {
+            val data = playResp.data()
+            val obj = data as? JSONObject ?: (data as? JSONArray)?.optJSONObject(0)
+            if (obj != null) {
+                item = legacyPlayUrlItem(obj)
+                if (!isNullUrl(item)) return okSongUrlResult(item)
             }
+        } else if (playResp.networkError) {
+            return mapError(playResp)
         }
+
+        // 兜底：歌曲详情 + withUrl。部分歌曲在播放地址接口拿不到地址，
+        // 详情接口会按当前账号权益给地址/试听区间。
+        val detailResp = client.call(
+            PATH_SONG_DETAIL,
+            JSONObject()
+                .put("songId", songId)
+                .put("withUrl", true)
+                .put("bitrate", bitrate),
+            OpenApiClient.Auth.OPTIONAL,
+        )
+        if (!detailResp.ok) {
+            if (item != null) return okSongUrlResult(item)
+            return mapError(detailResp)
+        }
+        val data = detailResp.dataObject()
+        if (data == null) {
+            return if (item != null) okSongUrlResult(item) else okJson { put("data", JSONArray()) }
+        }
+        legacySong(data)?.let { cacheSong(it) }
+        val fallback = legacyPlayUrlItem(data)
+        if (!isNullUrl(fallback) || item == null) item = fallback
+        return okSongUrlResult(item)
+    }
+
+    private fun isNullUrl(item: JSONObject): Boolean {
+        val url = item.optString("url")
+        return url.isBlank() || url == "null" || url == "undefined"
+    }
+
+    private fun okSongUrlResult(item: JSONObject): ApiResult {
         val root = JSONObject().put("code", 200).put("data", JSONArray().put(item))
         return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
     }
 
     private fun lyric(songId: String): ApiResult {
         if (songId.isEmpty()) return fail(400, "缺少歌曲 id")
+        val root = JSONObject().put("code", 200)
+        // 优先逐字歌词接口（若歌曲有 yrc 库），拿到 lyrics[] 拼成 yrc + ytlrcs；
+        // 拿不到/接口不可用时回落到行级歌词接口。
+        val wordResp = client.call(
+            PATH_LYRIC_WORD,
+            JSONObject().put("songId", songId),
+            OpenApiClient.Auth.OPTIONAL,
+        )
+        if (wordResp.ok) {
+            val data = wordResp.dataObject()
+            val yrc = data?.let { buildYrcFromWordLyrics(it) }.orEmpty()
+            if (data != null && yrc.isNotBlank()) {
+                root.put("lrc", JSONObject().put("lyric", strOf(data, "lrc")))
+                root.put("tlyric", JSONObject().put("lyric", strOf(data, "tlyric")))
+                root.put("yrc", JSONObject().put("lyric", yrc))
+                root.put("ytlrc", JSONObject().put("lyric", strOf(data, "ytlrcs")))
+                return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
+            }
+        }
         val resp = client.call(
             PATH_LYRIC,
             JSONObject().put("songId", songId),
-            OpenApiClient.Auth.USER,
+            OpenApiClient.Auth.OPTIONAL,
         )
         if (!resp.ok) return mapError(resp)
         val data = resp.dataObject() ?: JSONObject()
-        val root = JSONObject().put("code", 200)
         root.put("lrc", JSONObject().put("lyric", strOf(data, "lyric")))
         root.put("tlyric", JSONObject().put("lyric", strOf(data, "transLyric")))
-        // OpenAPI 个人应用暂无逐字歌词权限，空串让解析器回落到行级 lrc。
         root.put("yrc", JSONObject().put("lyric", ""))
         root.put("ytlrc", JSONObject().put("lyric", ""))
         return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
@@ -542,7 +679,102 @@ class OpenApiBridge @Inject constructor(
         return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
     }
 
+    private fun subscribePlaylist(args: Array<out String>): ApiResult {
+        val playlistId = args.getOrElse(0) { "" }
+        if (playlistId.isEmpty()) return fail(400, "缺少歌单 id")
+        if (!client.isUserLoggedIn()) return fail(301, "登录后才能收藏")
+        val flag = args.getOrElse(1) { "1" }
+        val subscribe = flag == "1" || flag.equals("true", ignoreCase = true)
+        val resp = client.call(
+            if (subscribe) PATH_PLAYLIST_SUB else PATH_PLAYLIST_UNSUB,
+            JSONObject().put("id", playlistId),
+            OpenApiClient.Auth.USER,
+        )
+        if (!resp.ok) {
+            return fail(resp.code, resp.message.ifBlank {
+                if (subscribe) "收藏歌单失败" else "取消收藏歌单失败"
+            })
+        }
+        if (resp.data() == false) {
+            return fail(400, if (subscribe) "收藏歌单失败" else "取消收藏歌单失败")
+        }
+        return okJson { }
+    }
+
+    private fun subscribeAlbum(args: Array<out String>): ApiResult {
+        val albumId = args.getOrElse(0) { "" }
+        if (albumId.isEmpty()) return fail(400, "缺少专辑 id")
+        if (!client.isUserLoggedIn()) return fail(301, "登录后才能收藏")
+        val flag = args.getOrElse(1) { "1" }
+        val subscribe = flag == "1" || flag.equals("true", ignoreCase = true)
+        val resp = client.call(
+            if (subscribe) PATH_ALBUM_SUB else PATH_ALBUM_UNSUB,
+            JSONObject().put("albumId", albumId),
+            OpenApiClient.Auth.USER,
+        )
+        if (!resp.ok) {
+            return fail(resp.code, resp.message.ifBlank {
+                if (subscribe) "收藏专辑失败" else "取消收藏专辑失败"
+            })
+        }
+        if (resp.data() == false) {
+            return fail(400, if (subscribe) "收藏专辑失败" else "取消收藏专辑失败")
+        }
+        return okJson { }
+    }
+
     // ── 探索页 / 推荐 ──────────────────────────────────────────
+
+    /** 个性化推荐歌单：`/openapi/music/basic/recommend/playlist/get`。 */
+    private fun recommendPlaylists(args: Array<out String>): ApiResult {
+        val limit = args.getOrElse(0) { "12" }.toIntOrNull()?.coerceIn(1, 100) ?: 12
+        val offset = args.getOrElse(1) { "0" }.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val (records, err) = fetchRecommendPlaylists(limit, offset)
+        if (records == null) return mapError(err!!)
+        val cards = JSONArray()
+        for (i in 0 until records.length()) {
+            legacyPlaylist(records.optJSONObject(i))?.let { cards.put(it) }
+        }
+        val root = JSONObject().put("code", 200).put("recommend", cards)
+        return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    private fun fetchRecommendPlaylists(
+        limit: Int,
+        offset: Int,
+        force: Boolean = false,
+    ): Pair<JSONArray?, OpenApiClient.OpenApiResponse?> {
+        val now = System.currentTimeMillis()
+        if (!force && offset == 0) {
+            recommendCache?.let { (at, data) ->
+                if (now - at < 60_000L && data.length() >= limit) return Pair(data, null)
+            }
+        }
+        val resp = client.call(
+            PATH_RECOMMEND_PLAYLIST,
+            JSONObject().put("limit", limit).put("offset", offset),
+            OpenApiClient.Auth.OPTIONAL,
+        )
+        if (!resp.ok) return Pair(null, resp)
+        val records = resp.dataObject()?.optJSONArray("records") ?: JSONArray()
+        if (offset == 0) recommendCache = now to records
+        return Pair(records, null)
+    }
+
+    /** 榜单列表：`/openapi/music/basic/toplist/get/v2`。榜单 id 即歌单 id。 */
+    private fun topList(): ApiResult {
+        val resp = client.call(PATH_TOPLIST, JSONObject(), OpenApiClient.Auth.OPTIONAL)
+        if (!resp.ok) return mapError(resp)
+        val raw = resp.dataArray() ?: JSONArray()
+        val list = JSONArray()
+        for (i in 0 until raw.length()) {
+            val o = raw.optJSONObject(i) ?: continue
+            if (strOf(o, "category") == "TOPPING") continue
+            legacyPlaylist(o)?.let { list.put(it) }
+        }
+        val root = JSONObject().put("code", 200).put("list", list)
+        return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
+    }
 
     private fun radarPlaylists(): ApiResult {
         val (arr, err) = fetchRadar()
@@ -598,10 +830,41 @@ class OpenApiBridge @Inject constructor(
 
     private fun homeBlockPage(args: Array<out String>): ApiResult {
         val refresh = args.getOrElse(0) { "false" } == "true" || args.getOrElse(0) { "false" } == "1"
+        val (recommend, recErr) = fetchRecommendPlaylists(12, 0, force = refresh)
         val (radar, radarErr) = fetchRadar(force = refresh)
         val (daily, dailyErr) = fetchDailySongs(force = refresh)
-        if (radar == null && daily == null) return mapError(radarErr ?: dailyErr!!)
+        if (recommend == null && radar == null && daily == null) {
+            return mapError(recErr ?: radarErr ?: dailyErr!!)
+        }
         val blocks = JSONArray()
+        // 推荐歌单区：OpenAPI 推荐接口按用户口味下发；失败不影响其余 block。
+        if (recommend != null && recommend.length() > 0) {
+            val creatives = JSONArray()
+            for (i in 0 until recommend.length()) {
+                val p = recommend.optJSONObject(i) ?: continue
+                val pid = idOf(p, "id")
+                val name = strOf(p, "name")
+                if (pid.isEmpty() || name.isEmpty()) continue
+                creatives.put(
+                    JSONObject()
+                        .put("creativeId", pid)
+                        .put("uiElement", JSONObject()
+                            .put("mainTitle", JSONObject().put("title", name))
+                            .put("image", JSONObject().put("imageUrl", strOf(p, "coverImgUrl"))))
+                        .put("resources", JSONArray().put(
+                            JSONObject().put("resourceExtInfo", JSONObject().put("playCount", longOf(p, "playCount", 0L))),
+                        )),
+                )
+            }
+            if (creatives.length() > 0) {
+                blocks.put(
+                    JSONObject()
+                        .put("blockCode", "HOMEPAGE_BLOCK_PLAYLIST_RCMD")
+                        .put("uiElement", JSONObject().put("subTitle", JSONObject().put("title", "推荐歌单")))
+                        .put("creatives", creatives),
+                )
+            }
+        }
         if (radar != null && radar.length() > 0) {
             val creatives = JSONArray()
             for (i in 0 until radar.length()) {
@@ -750,7 +1013,42 @@ class OpenApiBridge @Inject constructor(
         val artistId = args.getOrElse(0) { "" }
         if (artistId.isEmpty()) return okJson { put("songs", JSONArray()) }
         val offset = args.getOrElse(1) { "0" }.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val limit = args.getOrElse(2) { "50" }.toIntOrNull()?.coerceIn(1, 100) ?: 50
+        val limit = args.getOrElse(2) { "50" }.toIntOrNull()?.coerceIn(1, 500) ?: 50
+        val order = args.getOrElse(3) { "hot" }.lowercase()
+        if (order == "hot" || order.isEmpty()) {
+            val resp = client.call(
+                PATH_ARTIST_SONGS,
+                JSONObject()
+                    .put("artistId", artistId)
+                    .put("type", 1)
+                    .put("limit", limit)
+                    .put("offset", offset),
+                OpenApiClient.Auth.OPTIONAL,
+            )
+            if (resp.ok) {
+                val songs = toLegacySongs(resp.dataArray() ?: JSONArray())
+                val root = JSONObject().put("code", 200).put("songs", songs)
+                return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
+            }
+            // 接口不可用时退回按发行时间的最新歌曲列表，至少不让歌手页空掉。
+            val fallback = artistLatestSongs(artistId, offset, limit)
+            if (fallback.first != null) {
+                val root = JSONObject().put("code", 200).put("songs", fallback.first)
+                return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
+            }
+            return mapError(resp)
+        }
+        val (songs, err) = artistLatestSongs(artistId, offset, limit)
+        if (songs == null) return mapError(err!!)
+        val root = JSONObject().put("code", 200).put("songs", songs)
+        return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    private fun artistLatestSongs(
+        artistId: String,
+        offset: Int,
+        limit: Int,
+    ): Pair<JSONArray?, OpenApiClient.OpenApiResponse?> {
         val now = System.currentTimeMillis()
         val resp = client.call(
             PATH_ARTIST_LATEST,
@@ -760,46 +1058,142 @@ class OpenApiBridge @Inject constructor(
                 .put("offset", offset)
                 .put("startTime", ARTIST_START_TIME)
                 .put("endTime", (now + 86_400_000L).toString()),
-            OpenApiClient.Auth.USER,
+            OpenApiClient.Auth.OPTIONAL,
         )
-        if (!resp.ok) return mapError(resp)
-        val songs = toLegacySongs(resp.dataArray() ?: JSONArray())
-        val root = JSONObject().put("code", 200).put("songs", songs)
-        return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
+        if (!resp.ok) return Pair(null, resp)
+        return Pair(toLegacySongs(resp.dataArray() ?: JSONArray()), null)
+    }
+
+    private fun fetchArtistHotSongs(artistId: String): Pair<JSONArray?, OpenApiClient.OpenApiResponse?> {
+        val resp = client.call(
+            PATH_ARTIST_HOT_SONGS,
+            JSONObject()
+                .put("artistsId", artistId)
+                .put("top", 60)
+                .put("qualityFlag", false),
+            OpenApiClient.Auth.OPTIONAL,
+        )
+        if (!resp.ok) return Pair(null, resp)
+        return Pair(toLegacySongs(resp.dataArray() ?: JSONArray()), null)
+    }
+
+    private fun fetchArtistProfile(artistId: String): Pair<JSONObject?, OpenApiClient.OpenApiResponse?> {
+        val resp = client.call(
+            PATH_ARTIST_DETAIL,
+            JSONObject()
+                .put("artistId", artistId)
+                .put("extFlag", true)
+                .put("personalFlag", true)
+                .put("creatorRoleFlag", true)
+                .put("subCountFlag", true),
+            OpenApiClient.Auth.OPTIONAL,
+        )
+        if (!resp.ok) return Pair(null, resp)
+        val data = resp.dataObject() ?: return Pair(null, resp)
+        val id = idOf(data, "id").ifBlank { artistId }
+        val name = strOf(data, "name")
+        val pic = strOf(data, "coverImgUrl")
+        val transName = strOf(data, "transName")
+        val alias = JSONArray()
+        if (transName.isNotEmpty()) alias.put(transName)
+        val artist = JSONObject()
+            .put("id", id)
+            .put("name", name)
+            .put("picUrl", pic)
+            .put("briefDesc", strOf(data, "briefDesc"))
+            .put("albumSize", longOf(data, "albumSize", 0L))
+            .put("musicSize", longOf(data, "musicSize", 0L))
+            .put("alias", alias)
+            .put("followed", false)
+        if (id.isNotEmpty() && name.isNotEmpty()) rememberArtist(id, name, pic)
+        return Pair(artist, null)
     }
 
     /**
-     * 个人应用没有独立的歌手资料接口：用搜索/歌曲里见过的艺人资料拼一个最小 artist，
-     * 热歌用「艺人最新歌曲」接口近似。至少点进歌手页能看到歌，不会整页报错。
+     * 歌手主页：优先用正式艺人详情接口拼资料，热歌用 hotsong/list/get/v2；
+     * 两者任一失败时回落到缓存元信息 / 最新歌曲接口，避免整页打不开。
      */
     private fun artistDetail(artistId: String): ApiResult {
         if (artistId.isEmpty()) return fail(400, "缺少歌手 id")
-        val meta = artistMeta[artistId]
-        val artist = JSONObject()
-            .put("id", artistId)
-            .put("name", meta?.let { strOf(it, "name") }.orEmpty())
-            .put("picUrl", meta?.let { strOf(it, "picUrl") }.orEmpty())
-            .put("briefDesc", "")
-            .put("albumSize", 0L)
-            .put("musicSize", 0L)
-            .put("alias", JSONArray())
-            .put("followed", false)
-        val now = System.currentTimeMillis()
-        val songsResp = client.call(
-            PATH_ARTIST_LATEST,
-            JSONObject()
-                .put("artistId", artistId)
-                .put("limit", 50)
-                .put("offset", 0)
-                .put("startTime", ARTIST_START_TIME)
-                .put("endTime", (now + 86_400_000L).toString()),
-            OpenApiClient.Auth.USER,
-        )
-        if (!songsResp.ok) return mapError(songsResp)
-        val songs = toLegacySongs(songsResp.dataArray() ?: JSONArray())
+        val profileResp = fetchArtistProfile(artistId)
+        var artist = profileResp.first
+        val hotResp = fetchArtistHotSongs(artistId)
+        var songs = hotResp.first
+        var lastErr = profileResp.second ?: hotResp.second
+        if (songs == null || songs.length() == 0) {
+            val latest = artistLatestSongs(artistId, 0, 50)
+            if (latest.first != null && latest.first!!.length() > 0) songs = latest.first
+            if (latest.second != null) lastErr = latest.second
+        }
+        if (artist == null) {
+            if (songs == null || songs.length() == 0) return mapError(lastErr!!)
+            val meta = artistMeta[artistId]
+            artist = JSONObject()
+                .put("id", artistId)
+                .put("name", meta?.let { strOf(it, "name") }.orEmpty())
+                .put("picUrl", meta?.let { strOf(it, "picUrl") }.orEmpty())
+                .put("briefDesc", "")
+                .put("albumSize", 0L)
+                .put("musicSize", 0L)
+                .put("alias", JSONArray())
+                .put("followed", false)
+        }
         val root = JSONObject().put("code", 200)
         root.put("artist", artist)
-        root.put("hotSongs", songs)
+        root.put("hotSongs", songs ?: JSONArray())
+        return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    private fun artistAlbums(args: Array<out String>): ApiResult {
+        val artistId = args.getOrElse(0) { "" }
+        if (artistId.isEmpty()) return okJson { put("hotAlbums", JSONArray()) }
+        val limit = args.getOrElse(1) { "50" }.toIntOrNull()?.coerceIn(1, 200) ?: 50
+        val offset = args.getOrElse(2) { "0" }.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val resp = client.call(
+            PATH_ARTIST_ALBUMS,
+            JSONObject()
+                .put("artistId", artistId)
+                .put("sortType", "pubTime")
+                .put("limit", limit)
+                .put("offset", offset),
+            OpenApiClient.Auth.OPTIONAL,
+        )
+        if (!resp.ok) return mapError(resp)
+        val records = resp.dataObject()?.optJSONArray("records") ?: JSONArray()
+        val arr = JSONArray()
+        for (i in 0 until records.length()) {
+            legacyAlbum(records.optJSONObject(i))?.let { arr.put(it) }
+        }
+        val root = JSONObject().put("code", 200).put("hotAlbums", arr)
+        return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    private fun artistDesc(artistId: String): ApiResult {
+        if (artistId.isEmpty()) return okJson {
+            put("briefDesc", "")
+            put("introduction", JSONArray())
+        }
+        val resp = client.call(
+            PATH_ARTIST_DETAIL,
+            JSONObject().put("artistId", artistId).put("extFlag", true),
+            OpenApiClient.Auth.OPTIONAL,
+        )
+        if (!resp.ok) return mapError(resp)
+        val data = resp.dataObject() ?: JSONObject()
+        val brief = strOf(data, "briefDesc")
+        val intro = JSONArray()
+        val rawIntro = data.optJSONArray("introduction")
+        if (rawIntro != null) {
+            for (i in 0 until rawIntro.length()) {
+                rawIntro.optJSONObject(i)?.let { intro.put(JSONObject(it.toString())) }
+            }
+        }
+        if (intro.length() == 0 && brief.isNotBlank()) {
+            intro.put(JSONObject().put("txt", brief))
+        }
+        val root = JSONObject().put("code", 200)
+            .put("briefDesc", brief)
+            .put("introduction", intro)
         return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
     }
 
@@ -810,7 +1204,7 @@ class OpenApiBridge @Inject constructor(
         if (!force) {
             tagCache?.let { (at, arr) -> if (now - at < 300_000L) return Pair(arr, null) }
         }
-        val resp = client.call(PATH_PLAYLIST_TAG, JSONObject(), OpenApiClient.Auth.USER)
+        val resp = client.call(PATH_PLAYLIST_TAG, JSONObject(), OpenApiClient.Auth.OPTIONAL)
         if (!resp.ok) return Pair(null, resp)
         val arr = resp.dataArray() ?: JSONArray()
         tagCache = now to arr
@@ -820,19 +1214,19 @@ class OpenApiBridge @Inject constructor(
     private fun styleList(): ApiResult {
         val (tags, err) = fetchTags()
         if (tags == null) return mapError(err!!)
-        // 后续 STYLE_PLAYLIST / STYLE_SONG 没有 OpenAPI 对应端点，改用探索搜索；
-        // 这里把标签名直接作为 id 传下去，桥接层就能拿它当搜索关键词。
         val arr = JSONArray()
         val seen = HashSet<String>()
         for (i in 0 until tags.length()) {
             val o = tags.optJSONObject(i) ?: continue
+            val id = idOf(o, "id")
             val name = strOf(o, "name")
-            if (name.isEmpty() || !seen.add(name)) continue
+            if (id.isEmpty() || name.isEmpty() || !seen.add(id)) continue
+            tagNames[id] = name
             arr.put(
                 JSONObject()
-                    .put("tagId", name)
+                    .put("tagId", id)
                     .put("tagName", name)
-                    .put("id", name)
+                    .put("id", id)
                     .put("name", name),
             )
         }
@@ -840,14 +1234,16 @@ class OpenApiBridge @Inject constructor(
         return ApiResult(200, 0, root.toString().toByteArray(Charsets.UTF_8))
     }
 
+    private fun tagNameFor(value: String): String = tagNames[value] ?: value
+
     private fun styleSongs(args: Array<out String>): ApiResult {
-        val tag = args.getOrElse(0) { "" }
+        val tag = tagNameFor(args.getOrElse(0) { "" })
         val size = args.getOrElse(1) { "6" }.toIntOrNull()?.coerceIn(1, 100) ?: 6
         if (tag.isEmpty()) return okJson { put("songs", JSONArray()) }
         val resp = client.call(
             PATH_SEARCH_SONG,
             JSONObject().put("keyword", tag).put("limit", size).put("offset", 0),
-            OpenApiClient.Auth.USER,
+            OpenApiClient.Auth.OPTIONAL,
         )
         if (!resp.ok) return mapError(resp)
         val records = resp.dataObject()?.optJSONArray("records") ?: JSONArray()
@@ -856,16 +1252,26 @@ class OpenApiBridge @Inject constructor(
     }
 
     private fun stylePlaylists(args: Array<out String>): ApiResult {
-        val tag = args.getOrElse(0) { "" }
+        val tag = tagNameFor(args.getOrElse(0) { "" })
         val size = args.getOrElse(1) { "6" }.toIntOrNull()?.coerceIn(1, 100) ?: 6
         if (tag.isEmpty()) return okJson { put("data", JSONObject().put("playlist", JSONArray())) }
-        val resp = client.call(
-            PATH_SEARCH_PLAYLIST,
-            JSONObject().put("keyword", tag).put("limit", size).put("offset", 0),
-            OpenApiClient.Auth.USER,
+        // 优先按标签取歌单（官方 OpenAPI），失败再退回关键字搜索。
+        val byTag = client.call(
+            PATH_PLAYLIST_OFTAG,
+            JSONObject().put("tag", tag).put("limit", size).put("offset", 0),
+            OpenApiClient.Auth.OPTIONAL,
         )
-        if (!resp.ok) return mapError(resp)
-        val records = resp.dataObject()?.optJSONArray("records") ?: JSONArray()
+        val records = if (byTag.ok) {
+            byTag.dataObject()?.optJSONArray("records") ?: JSONArray()
+        } else {
+            val search = client.call(
+                PATH_SEARCH_PLAYLIST,
+                JSONObject().put("keyword", tag).put("limit", size).put("offset", 0),
+                OpenApiClient.Auth.OPTIONAL,
+            )
+            if (!search.ok) return mapError(byTag)
+            search.dataObject()?.optJSONArray("records") ?: JSONArray()
+        }
         val arr = JSONArray()
         for (i in 0 until records.length()) {
             legacyPlaylist(records.optJSONObject(i))?.let { arr.put(it) }
@@ -894,13 +1300,22 @@ class OpenApiBridge @Inject constructor(
         val limit = args.getOrElse(1) { "3" }.toIntOrNull()?.coerceIn(1, 100) ?: 3
         val offset = args.getOrElse(2) { "0" }.toIntOrNull()?.coerceAtLeast(0) ?: 0
         if (cat.isEmpty()) return okJson { put("result", JSONObject().put("playlists", JSONArray())) }
-        val resp = client.call(
-            PATH_SEARCH_PLAYLIST,
-            JSONObject().put("keyword", cat).put("limit", limit).put("offset", offset),
-            OpenApiClient.Auth.USER,
+        val byTag = client.call(
+            PATH_PLAYLIST_OFTAG,
+            JSONObject().put("tag", cat).put("limit", limit).put("offset", offset),
+            OpenApiClient.Auth.OPTIONAL,
         )
-        if (!resp.ok) return mapError(resp)
-        val records = resp.dataObject()?.optJSONArray("records") ?: JSONArray()
+        val records = if (byTag.ok) {
+            byTag.dataObject()?.optJSONArray("records") ?: JSONArray()
+        } else {
+            val search = client.call(
+                PATH_SEARCH_PLAYLIST,
+                JSONObject().put("keyword", cat).put("limit", limit).put("offset", offset),
+                OpenApiClient.Auth.OPTIONAL,
+            )
+            if (!search.ok) return mapError(byTag)
+            search.dataObject()?.optJSONArray("records") ?: JSONArray()
+        }
         val arr = JSONArray()
         for (i in 0 until records.length()) {
             legacyPlaylist(records.optJSONObject(i))?.let { arr.put(it) }
@@ -926,7 +1341,7 @@ class OpenApiBridge @Inject constructor(
                 .put("limit", limit)
                 .put("offset", offset)
                 .put("cursor", "0"),
-            OpenApiClient.Auth.USER,
+            OpenApiClient.Auth.OPTIONAL,
         )
         if (!resp.ok) return mapError(resp)
         val data = resp.dataObject()
@@ -1048,11 +1463,7 @@ class OpenApiBridge @Inject constructor(
             .put("name", albumName)
             .put("picUrl", cover)
         val duration = longOf(raw, "dt", longOf(raw, "duration", 0L))
-        val fee = when {
-            raw.has("songFee") -> raw.optInt("songFee", 0)
-            raw.has("fee") -> raw.optInt("fee", 0)
-            else -> 0
-        }
+        val fee = openApiSongFee(raw)
         val legacy = JSONObject()
             .put("id", id)
             .put("name", strOf(raw, "name"))
@@ -1228,6 +1639,7 @@ class OpenApiBridge @Inject constructor(
         const val PATH_SEARCH_SONG = "/openapi/music/basic/search/song/get/v3"
         const val PATH_SEARCH_ALBUM = "/openapi/music/basic/search/album/get/v2"
         const val PATH_SEARCH_PLAYLIST = "/openapi/music/basic/search/playlist/get/v2"
+        const val PATH_SEARCH_ARTIST = "/openapi/music/basic/search/artists/get/v2"
         const val PATH_COMPLEX_SEARCH = "/openapi/music/basic/complex/search"
         const val PATH_PROFILE = "/openapi/music/basic/user/profile/get/v2"
         const val PATH_PLAYLIST_CREATED = "/openapi/music/basic/playlist/created/get/v2"
@@ -1235,15 +1647,31 @@ class OpenApiBridge @Inject constructor(
         const val PATH_PLAYLIST_STAR = "/openapi/music/basic/playlist/star/get/v2"
         const val PATH_PLAYLIST_DETAIL = "/openapi/music/basic/playlist/detail/get/v2"
         const val PATH_PLAYLIST_SONGS = "/openapi/music/basic/playlist/song/list/get/v3"
+        const val PATH_PLAYLIST_SUB = "/openapi/music/basic/playlist/sub/v2"
+        const val PATH_PLAYLIST_UNSUB = "/openapi/music/basic/playlist/unsub/v2"
+        const val PATH_PLAYLIST_OFTAG = "/openapi/music/basic/playlist/oftag/get/v2"
         const val PATH_ALBUM_DETAIL = "/openapi/music/basic/album/detail/get/v2"
         const val PATH_ALBUM_SONGS = "/openapi/music/basic/album/song/list/get/v2"
         const val PATH_ALBUM_SUBED = "/openapi/music/basic/album/subed/get/v2"
+        const val PATH_ALBUM_SUB = "/openapi/music/basic/album/sub"
+        const val PATH_ALBUM_UNSUB = "/openapi/music/basic/album/unsub"
+        const val PATH_ALBUM_PAID = "/openapi/music/basic/album/paid/get/v2"
         const val PATH_SONG_DETAIL = "/openapi/music/basic/song/detail/get/v2"
+        const val PATH_SONG_LIST = "/openapi/music/basic/song/list/get/v2"
+        const val PATH_SONG_PLAYURL = "/openapi/music/basic/song/playurl/get/v2"
+        const val PATH_SONG_PAID = "/openapi/music/basic/song/paid/get"
         const val PATH_LYRIC = "/openapi/music/basic/song/lyric/get/v2"
+        const val PATH_LYRIC_WORD = "/openapi/music/basic/song/lyric/word/by/word/get"
         const val PATH_SONG_LIKE = "/openapi/music/basic/playlist/song/like/v2"
+        const val PATH_TOPLIST = "/openapi/music/basic/toplist/get/v2"
+        const val PATH_RECOMMEND_PLAYLIST = "/openapi/music/basic/recommend/playlist/get"
         const val PATH_RADAR = "/openapi/music/basic/playlist/radar/get"
         const val PATH_DAILY_SONGS = "/openapi/music/basic/recommend/songlist/get/v2"
         const val PATH_ROAMING = "/openapi/music/basic/private/fm/roaming/song/list"
+        const val PATH_ARTIST_DETAIL = "/openapi/music/basic/artist/detail/get/v2"
+        const val PATH_ARTIST_SONGS = "/openapi/music/basic/artists/song/list/get"
+        const val PATH_ARTIST_HOT_SONGS = "/openapi/music/basic/artists/hotsong/list/get/v2"
+        const val PATH_ARTIST_ALBUMS = "/openapi/music/basic/artists/album/list/bytype/get/v3"
         const val PATH_ARTIST_LATEST = "/openapi/music/basic/song/artist/bypubtime/get/v2"
         const val PATH_PLAYLIST_TAG = "/openapi/music/basic/playlist/tag/get/v2"
         const val PATH_COMMENTS = "/openapi/music/basic/comments/get/v2"
