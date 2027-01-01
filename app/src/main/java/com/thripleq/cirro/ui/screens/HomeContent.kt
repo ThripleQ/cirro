@@ -271,44 +271,6 @@ internal fun HomeContent(
             }
         }
 
-        // 每日推荐：登录后服务端每天按口味给 31 首（`/api/v3/discovery/recommend/songs`），
-        // 以前只在精选推荐里占一张卡，点开才见。这里直接铺前 3 首 + 「查看全部」，
-        // 探索页一屏就能听到每日口味内容。
-        //
-        // `guessFellBackToDaily` 时必须让位：猜你喜欢自己拿不到内容、已用这批歌兜底，
-        // 再画一遍就是同屏重复。
-        val daily = data.dailySongs.orEmpty()
-        if (daily.isNotEmpty() && !data.guessFellBackToDaily) {
-            item(key = "h_daily") { CirroSectionHeader("每日推荐") }
-            items(
-                items = daily.take(DAILY_PREVIEW_COUNT),
-                key = { "daily_${it.id}" },
-            ) { track ->
-                CirroMediaRow(
-                    title = track.name,
-                    subtitle = guessSubtitle(track),
-                    coverUrl = track.artworkUrl,
-                    payTags = rememberPayTags(track),
-                    onClick = {
-                        val i = daily.indexOfFirst { it.id == track.id }
-                        onPlay(daily, if (i >= 0) i else 0)
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                )
-            }
-            item(key = "daily_more") {
-                MoreRow("查看全部 ${daily.size} 首") { rect ->
-                    // morph = false：起点是整行文字而不是封面，没有可飞的对侧。
-                    onExpand(
-                        ExpandTarget(
-                            HomeViewModel.DAILY_WIRE, "", "每日推荐",
-                            daily.first().artworkUrl, rect, morph = false,
-                        ),
-                    )
-                }
-            }
-        }
-
         // 雷达歌单：横滑**120dp 方形纯封面**（与场景音乐同宽，见 [RadarCardSpec]）。
         // **无徽标、无底部名称条** —— 官方雷达封面是程序生成的海报，图里自带「私人雷达」
         // 「新歌雷达」这类大字标题（实测下载封面即带标题 + 网易云角标），kanade 卡面就是
@@ -504,9 +466,6 @@ internal val RecommendedCardSpec = KanadeCardSpec(120.dp, 120.dp, 32.dp, showTit
 
 /** 猜你喜欢好歌展示行数（kanade 实测 3 行）。 */
 private const val GUESS_ROW_COUNT = 3
-
-/** 每日推荐在探索页直接铺几首（其余走「查看全部」的面板）。 */
-private const val DAILY_PREVIEW_COUNT = 3
 
 /** 场景音乐展示张数（kanade 频道首屏 3 张，多给几张可横滑）。 */
 private const val SCENE_CARD_COUNT = 6

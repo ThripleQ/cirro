@@ -178,13 +178,6 @@ sealed interface HomeUiState {
             get() = recommendedTitle?.takeIf { it.isNotBlank() } ?: "推荐歌单"
 
         /**
-         * 「猜你喜欢」是不是正拿着每日推荐在兜底（block 流没给内容时）。
-         * 每日歌榜单曲区据此决定要不要再画一遍，避免同屏重复。
-         */
-        val guessFellBackToDaily: Boolean
-            get() = guessPages.isEmpty() && dailySongs != null
-
-        /**
          * 「精选推荐」横滑功能卡（布局与**内容**都照 kanade 主页，2026-10-17 复测）。
          *
          * kanade 登录态实测（uiautomator，逐张横滑到头）恰好 6 张，徽标 = 卡名、
