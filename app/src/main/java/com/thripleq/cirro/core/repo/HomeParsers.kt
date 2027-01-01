@@ -43,7 +43,7 @@ internal fun firstArray(root: JSONObject, vararg keys: String): JSONArray? {
  * 参数可空 —— 候选表本身就是 `JSONArray?`（[JSONObject.opt] 拿不到时塞 null）。
  */
 internal fun looksLikeSongs(arr: JSONArray?): Boolean =
-    arr?.optJSONObject(0)?.optLong("id", 0L)?.let { it > 0L } == true
+    arr?.optJSONObject(0)?.idString("id")?.isNotEmpty() == true
 
 /** 找到第一个能解析出至少一首歌的数组（style-tag 端点嵌套不定）。 */
 internal fun findTrackArray(root: JSONObject): JSONArray? {
@@ -71,20 +71,20 @@ internal fun findTrackArray(root: JSONObject): JSONArray? {
  */
 internal fun parseCard(o: JSONObject?): PlaylistCard? {
     if (o == null) return null
-    val id = o.optLong("id", 0L)
-    if (id <= 0) return null
+    val id = o.idString("id")
+    if (id.isEmpty()) return null
     // 封面键三个端点三种写法：picUrl（推荐/雷达）、coverImgUrl（playlist/list）、
     // cover（style-tag/home/playlist）—— 全都试，谁非空用谁。
     val cover = o.optString("picUrl")
         .ifBlank { o.optString("coverImgUrl") }
         .ifBlank { o.optString("cover") }
-    val tracks = o.optLong("trackCount", -1L)
-        .let { if (it >= 0) it else o.optLong("songCount", 0L) }
+    val tracks = o.looseLong("trackCount", -1L)
+        .let { if (it >= 0) it else o.looseLong("songCount", 0L) }
     return PlaylistCard(
-        id = id.toString(),
+        id = id,
         name = o.optString("name"),
         coverUrl = httpsUrl(cover),
-        playCount = o.optLong("playCount", o.optLong("playcount", 0L)),
+        playCount = o.looseLong("playCount", o.looseLong("playcount", 0L)),
         trackCount = tracks,
     )
 }
@@ -170,7 +170,7 @@ internal fun parseSongListCreatives(arr: JSONArray?): List<List<Track>> {
 internal fun firstResourceArtistId(arr: JSONArray?): String? {
     val res = arr?.optJSONObject(0)?.optJSONArray("resources")?.optJSONObject(0) ?: return null
     return res.optJSONObject("resourceExtInfo")?.optJSONArray("artists")
-        ?.optJSONObject(0)?.optLong("id", 0L)?.takeIf { it > 0L }?.toString()
+        ?.optJSONObject(0)?.idString("id")?.takeIf { it.isNotEmpty() }
 }
 
 /**
@@ -190,8 +190,8 @@ internal fun parseBlockSongs(arr: JSONArray?): List<Track> {
     return buildList {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val id = o.optLong("resourceId", 0L)
-            if (id <= 0L) continue
+            val id = o.idString("resourceId")
+            if (id.isEmpty()) continue
             val ui = o.optJSONObject("uiElement")
             val name = ui?.optJSONObject("mainTitle")?.optString("title").orEmpty()
             if (name.isBlank()) continue
@@ -203,13 +203,13 @@ internal fun parseBlockSongs(arr: JSONArray?): List<Track> {
             val al = song?.optJSONObject("al")
             add(
                 Track(
-                    id = id.toString(),
+                    id = id,
                     name = name,
                     artist = ext?.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty(),
                     artworkUrl = httpsUrl(ui?.optJSONObject("image")?.optString("imageUrl")),
                     durationMs = song?.optLong("dt", 0L) ?: 0L,
                     albumName = al?.optString("name").orEmpty(),
-                    albumId = al?.optLong("id", 0L)?.takeIf { it > 0L }?.toString() ?: "",
+                    albumId = al?.idString("id") ?: "",
                     fee = song?.optInt("fee", 0) ?: 0,
                 ),
             )

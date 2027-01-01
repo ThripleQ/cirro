@@ -1,9 +1,11 @@
 package com.thripleq.cirro.ui.screens
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -24,14 +26,17 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,15 +44,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import com.thripleq.cirro.BuildConfig
+import com.thripleq.cirro.core.net.ApiPreferences
 import com.thripleq.cirro.core.playback.PlaybackPreferences
 import com.thripleq.cirro.core.playback.PlayerHolder
 import com.thripleq.cirro.core.playback.ProgressBarStyle
@@ -57,6 +68,7 @@ import com.thripleq.cirro.core.update.UpdateRelease
 import com.thripleq.cirro.ui.components.CirroPaperPage
 import com.thripleq.cirro.ui.playerbar.ProgressStyleSample
 import com.thripleq.cirro.ui.playerbar.ProgressStyleState
+import com.thripleq.cirro.ui.profile.OpenApiLoginUiState
 import com.thripleq.cirro.ui.profile.ProfileUiState
 import com.thripleq.cirro.ui.profile.ProfileViewModel
 import com.thripleq.cirro.ui.theme.CirroShape
@@ -124,6 +136,33 @@ internal fun SettingsScreen(
     val loggedIn = profileState is ProfileUiState.LoggedIn
     var confirmLogout by remember { mutableStateOf(false) }
 
+    // ── API 方案（经典 Cookie API / 开放平台 OpenAPI）──
+    var apiMode by remember { mutableStateOf(ApiPreferences.mode(context)) }
+    var credentialsConfigured by remember { mutableStateOf(ApiPreferences.isConfigured(context)) }
+    var showCredentialDialog by remember { mutableStateOf(false) }
+    var showQrDialog by remember { mutableStateOf(false) }
+    val openApiLogin by vm.openApiLogin.collectAsStateWithLifecycle()
+
+    LaunchedEffect(openApiLogin.success) {
+        if (openApiLogin.success) {
+            showQrDialog = false
+            Toast.makeText(context, "开放平台账号登录成功", Toast.LENGTH_SHORT).show()
+            vm.dismissOpenApiLogin()
+        }
+    }
+
+    fun switchApiMode(nextMode: String) {
+        if (nextMode == apiMode) return
+        apiMode = nextMode
+        ApiPreferences.setMode(context, nextMode)
+        vm.onApiModeChanged()
+        Toast.makeText(
+            context,
+            if (nextMode == ApiPreferences.MODE_OPENAPI) "已切换到开放平台 API" else "已切换到经典 API",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
     // 自更新状态机在进程级单例里（[UpdateManager]），设置页只负责展示与转发动作。
     val updateState by UpdateManager.state.collectAsStateWithLifecycle()
     // 测试版频道开关：切换后 UpdateManager 会立刻按新频道重查一次。
@@ -173,6 +212,71 @@ internal fun SettingsScreen(
                 bottom = islandClearance + 24.dp,
             ),
         ) {
+            item(key = "api_header") { SettingsSection("API 方案") }
+            item(key = "api_mode") {
+                SettingsCard {
+                    ApiModeRow(
+                        label = "经典 API（默认）",
+                        description = "Cookie 网页登录，功能最全",
+                        selected = apiMode == ApiPreferences.MODE_LEGACY,
+                        onSelect = { switchApiMode(ApiPreferences.MODE_LEGACY) },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    ApiModeRow(
+                        label = "开放平台 OpenAPI",
+                        description = "个人开发者 AppID + RSA 签名 + 扫码登录",
+                        selected = apiMode == ApiPreferences.MODE_OPENAPI,
+                        onSelect = { switchApiMode(ApiPreferences.MODE_OPENAPI) },
+                    )
+                }
+            }
+            item(key = "api_mode_note") {
+                SettingsNote("两套方案的凭据与登录态分开保存，可随时切回经典 API。切换后「我的」与首页会按新方案重新加载。")
+            }
+
+            if (apiMode == ApiPreferences.MODE_OPENAPI) {
+                item(key = "openapi_header") { SettingsSection("开放平台") }
+                item(key = "openapi_credentials") {
+                    SettingsCard {
+                        ActionRow(
+                            label = "应用凭据",
+                            value = if (credentialsConfigured) "已配置 · 修改" else "未配置 · 填写",
+                            onClick = { showCredentialDialog = true },
+                        )
+                    }
+                }
+                item(key = "openapi_login") {
+                    SettingsCard {
+                        if (loggedIn) {
+                            InfoRow(label = "账号登录", value = "已登录")
+                        } else {
+                            ActionRow(
+                                label = "扫码登录",
+                                value = if (credentialsConfigured) "获取二维码" else "请先配置凭据",
+                                onClick = {
+                                    if (!credentialsConfigured) {
+                                        showCredentialDialog = true
+                                    } else {
+                                        showQrDialog = true
+                                        vm.startOpenApiQrLogin()
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                item(key = "openapi_note") {
+                    SettingsNote(
+                        "凭据与 token 只保存在本机应用私有存储。个人应用可用搜索、歌曲详情/播放地址/歌词、" +
+                            "歌单/专辑、红心、每日推荐、雷达歌单、私人漫游等；排行榜、歌手详情、电台、" +
+                            "评论点赞、收藏歌单/专辑/评论等接口个人应用未获授权，会提示不支持。",
+                    )
+                }
+            }
+
             if (loggedIn) {
                 item(key = "account_header") { SettingsSection("账号") }
                 item(key = "logout") {
@@ -378,6 +482,264 @@ internal fun SettingsScreen(
             },
         )
     }
+
+    if (showCredentialDialog) {
+        OpenApiCredentialsDialog(
+            initialAppId = ApiPreferences.appId(context),
+            initialAppSecret = ApiPreferences.appSecret(context),
+            initialPrivateKey = ApiPreferences.privateKey(context),
+            onDismiss = { showCredentialDialog = false },
+            onSave = { appId, appSecret, privateKey ->
+                vm.saveOpenApiCredentials(appId, appSecret, privateKey) { ok, message ->
+                    if (ok) {
+                        credentialsConfigured = ApiPreferences.isConfigured(context)
+                        showCredentialDialog = false
+                        Toast.makeText(context, "开放平台凭据已保存", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, message.ifBlank { "保存失败" }, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+        )
+    }
+
+    if (showQrDialog) {
+        OpenApiQrDialog(
+            state = openApiLogin,
+            onRetry = { vm.startOpenApiQrLogin() },
+            onDismiss = {
+                showQrDialog = false
+                vm.dismissOpenApiLogin()
+            },
+        )
+    }
+}
+
+@Composable
+private fun ApiModeRow(
+    label: String,
+    description: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        if (selected) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = "已选中",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@Composable
+private fun OpenApiCredentialsDialog(
+    initialAppId: String,
+    initialAppSecret: String,
+    initialPrivateKey: String,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit,
+) {
+    var appId by remember { mutableStateOf(initialAppId) }
+    var appSecret by remember { mutableStateOf(initialAppSecret) }
+    var privateKey by remember { mutableStateOf(initialPrivateKey) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("开放平台应用凭据") },
+        text = {
+            Column {
+                Text(
+                    "填写网易云音乐开放平台「个人应用」的 AppID、AppSecret 与 RSA 私钥。" +
+                        "凭据只保存在本机应用私有存储。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = appId,
+                    onValueChange = { appId = it },
+                    label = { Text("AppID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = appSecret,
+                    onValueChange = { appSecret = it },
+                    label = { Text("AppSecret") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = privateKey,
+                    onValueChange = { privateKey = it },
+                    label = { Text("RSA 私钥（PKCS#8 / PEM）") },
+                    minLines = 4,
+                    maxLines = 8,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = appId.isNotBlank() && appSecret.isNotBlank() && privateKey.isNotBlank(),
+                onClick = { onSave(appId.trim(), appSecret.trim(), privateKey.trim()) },
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+@Composable
+private fun OpenApiQrDialog(
+    state: OpenApiLoginUiState,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("开放平台扫码登录") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                when {
+                    state.starting -> {
+                        CircularProgressIndicator()
+                        Spacer(Modifier.height(12.dp))
+                        Text("正在生成二维码…")
+                    }
+                    state.error.isNotBlank() -> {
+                        Text(
+                            text = state.error,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    state.qrUrl.isNotBlank() -> {
+                        val qrBitmap = remember(state.qrUrl) {
+                            runCatching { qrBitmap(state.qrUrl) }.getOrNull()
+                        }
+                        if (qrBitmap != null) {
+                            Image(
+                                bitmap = qrBitmap.asImageBitmap(),
+                                contentDescription = "登录二维码",
+                                modifier = Modifier.size(220.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = state.status.ifBlank { "请使用网易云音乐 App 扫码并确认登录" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "如无法扫码，可复制链接在已登录网易云的浏览器中打开：",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = state.qrUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                        TextButton(
+                            onClick = { runCatching { uriHandler.openUri(state.qrUrl) } },
+                        ) { Text("在浏览器中打开") }
+                    }
+                    else -> {
+                        Text(state.status.ifBlank { "等待扫码" })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onRetry) {
+                Text(if (state.qrUrl.isBlank()) "重试" else "刷新二维码")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
+}
+
+private fun qrBitmap(text: String, size: Int = 720): Bitmap {
+    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
+    val pixels = IntArray(size * size)
+    for (y in 0 until size) {
+        val offset = y * size
+        for (x in 0 until size) {
+            pixels[offset + x] = if (matrix[x, y]) {
+                android.graphics.Color.BLACK
+            } else {
+                android.graphics.Color.WHITE
+            }
+        }
+    }
+    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
 }
 
 /**

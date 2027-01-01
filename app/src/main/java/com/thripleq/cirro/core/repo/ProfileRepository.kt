@@ -49,9 +49,11 @@ class ProfileRepository @Inject constructor(
 
     /** 登录/登出后调用：丢弃账号短缓存，并清掉集合副本（收藏态与收藏数都是随账号变的）。 */
     suspend fun invalidateAccount() {
+        cachedProfile = null
         cachedAccount = null
         purchasedSongsCache = null
         purchasedAlbumsCache = null
+        likedCache.clear()
         refresher.clear()
     }
 
@@ -137,11 +139,11 @@ class ProfileRepository @Inject constructor(
             val account = root.optJSONObject("account") ?: return null
             val profile = root.optJSONObject("profile")
             Account(
-                uid = account.optLong("id", 0L),
+                uid = account.idString("id").toLongOrNull() ?: 0L,
                 nickname = profile?.optString("nickname")
                     ?: account.optString("userName"),
                 avatarUrl = httpsUrl(profile?.optString("avatarUrl")),
-                vipType = profile?.optLong("vipType", 0L) ?: 0L,
+                vipType = profile?.looseLong("vipType", 0L) ?: 0L,
             )
         } catch (e: Exception) {
             Log.e("ProfileRepository", "account parse failed: ${e.message}")
@@ -260,17 +262,17 @@ class ProfileRepository @Inject constructor(
             buildList {
                 for (i in 0 until list.length()) {
                     val o = list.optJSONObject(i) ?: continue
-                    val id = o.optLong("songId", 0L)
-                    if (id <= 0) continue
+                    val id = o.idString("songId", "id")
+                    if (id.isEmpty()) continue
                     add(
                         Track(
-                            id = id.toString(),
+                            id = id,
                             name = o.optString("name"),
                             artist = o.optString("artistName"),
                             artworkUrl = httpsUrl(o.optString("picUrl")),
                             durationMs = 0L,
                             albumName = o.optString("albumName"),
-                            albumId = o.optLong("albumId", 0L).takeIf { it > 0L }?.toString() ?: "",
+                            albumId = o.idString("albumId"),
                             // 档位**不在这里取**：这一项没有 `fee`（它是购买记录、不是 song 对象），
                             // 留 0 占位，由 [purchasedSongs] 拉完全部后按 id 统一补。
                             // 别改用同项的 `vip` 字段 —— 理由见 [purchasedSongs] 的注释。
@@ -322,11 +324,11 @@ class ProfileRepository @Inject constructor(
             buildList {
                 for (i in 0 until list.length()) {
                     val o = list.optJSONObject(i) ?: continue
-                    val id = o.optLong("albumId", o.optLong("id", 0L))
-                    if (id <= 0) continue
+                    val id = o.idString("albumId", "id")
+                    if (id.isEmpty()) continue
                     add(
                         Album(
-                            id = id.toString(),
+                            id = id,
                             name = o.optString("albumName", o.optString("name")),
                             coverUrl = httpsUrl(o.optString("cover", o.optString("picUrl"))),
                             artist = o.optJSONObject("artist")?.optString("name") ?: "",
@@ -352,18 +354,18 @@ class ProfileRepository @Inject constructor(
                 val created = mutableListOf<PlaylistSummary>()
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    val id = o.optLong("id", 0L)
-                    if (id <= 0) continue
+                    val id = o.idString("id")
+                    if (id.isEmpty()) continue
                     // 剔除"我喜欢的音乐"（specialType==5）：它在"我的"页有独立
                     // 区块（likedTracks），不列入"创建的歌单"。
-                    if (o.optLong("specialType", 0L) == 5L) continue
+                    if (o.looseLong("specialType", 0L) == 5L) continue
                     if (o.optString("name") == "我喜欢的音乐") continue
                     val p = PlaylistSummary(
-                        id = id.toString(),
+                        id = id,
                         name = o.optString("name"),
                         coverUrl = httpsUrl(o.optString("coverImgUrl")),
-                        trackCount = o.optLong("trackCount", 0L),
-                        subscribed = o.optBoolean("subscribed", false),
+                        trackCount = o.looseLong("trackCount", 0L),
+                        subscribed = o.optBoolean("subscribed", o.optBoolean("subed", false)),
                     )
                     if (p.subscribed) subscribed.add(p) else created.add(p)
                 }
@@ -445,7 +447,12 @@ class ProfileRepository @Inject constructor(
             // 用 Log.e 保证 vivo 上可见 (Log.d 被屏蔽)
             diag("rawIds op=$op bodyLen=${body.length} hasIds=${arr != null} idsLen=${arr?.length() ?: 0} body=${body.take(400)}")
             arr ?: return null
-            buildList { for (i in 0 until arr.length()) add(arr.optLong(i, 0L).toString()) }
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val id = arr.idString(i)
+                    if (id.isNotEmpty()) add(id)
+                }
+            }
         } catch (_: Exception) {
             null
         }

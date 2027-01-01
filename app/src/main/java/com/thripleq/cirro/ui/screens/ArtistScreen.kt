@@ -130,7 +130,7 @@ fun ArtistScreen(
     // 且没有圆角纸 —— 与其它页并排看就是两套语言（2026-10-05 用户：
     // 「改成一模一样的，返回按钮也是一模一样」）。
     CirroPaperPage(
-        title = ready?.profile?.name ?: "歌手",
+        title = ready?.profile?.name?.takeIf { it.isNotBlank() } ?: name.ifBlank { "歌手" },
         onClose = onBack,
         collapse = collapse,
     ) { sheetTop ->
@@ -204,7 +204,7 @@ private fun ArtistHeader(
     fallbackAvatar: String,
     avatarModifier: Modifier,
 ) {
-    val name = profile?.name ?: fallbackName
+    val name = profile?.name?.takeIf { it.isNotBlank() } ?: fallbackName
     val avatar = profile?.avatarUrl?.takeIf { it.isNotBlank() } ?: fallbackAvatar
     Column(
         modifier = Modifier

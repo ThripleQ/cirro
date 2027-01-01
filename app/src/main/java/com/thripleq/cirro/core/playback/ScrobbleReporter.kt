@@ -3,6 +3,7 @@ package com.thripleq.cirro.core.playback
 import android.content.Context
 import android.util.Log
 import com.thripleq.cirro.BuildConfig
+import com.thripleq.cirro.core.net.ApiPreferences
 import com.thripleq.cirro.core.net.CookieStore
 import com.thripleq.cirro.core.net.NetEaseGateway
 import com.thripleq.cirro.core.net.NeteaseOp
@@ -37,7 +38,11 @@ class ScrobbleReporter @Inject constructor(
 
     override fun onScrobble(songId: String, listenedSeconds: Long) {
         if (!PlaybackPreferences.scrobbleEnabled(context)) return
-        if (!cookies.file.exists()) return
+        if (ApiPreferences.isOpenApi(context)) {
+            if (ApiPreferences.userAccessToken(context) == null) return
+        } else if (!cookies.file.exists()) {
+            return
+        }
         scope.launch {
             val result = runCatching {
                 gateway.callBlocking(

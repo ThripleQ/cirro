@@ -30,7 +30,7 @@ class PodcastRepository @Inject constructor(
                 ?: throw RequestFailedException("radio detail")
             val dj = o.optJSONObject("dj")
             RadioDetail(
-                id = o.optLong("id", 0L).toString(),
+                id = o.idString("id"),
                 name = o.optString("name"),
                 coverUrl = httpsUrl(o.optString("picUrl")),
                 desc = o.optString("desc"),
@@ -69,17 +69,17 @@ class PodcastRepository @Inject constructor(
 
     private fun parseProgram(o: JSONObject?): Program? {
         if (o == null) return null
-        val id = o.optLong("id", 0L)
-        if (id <= 0) return null
+        val id = o.idString("id")
+        if (id.isEmpty()) return null
         val ms = o.optJSONObject("mainSong")
         val album = ms?.optJSONObject("album")
-        val songId = ms?.optLong("id", 0L) ?: 0L
+        val songId = ms?.idString("id") ?: ""
         return Program(
-            id = id.toString(),
+            id = id,
             name = o.optString("name"),
             coverUrl = httpsUrl(o.optString("coverUrl")) ?: httpsUrl(album?.optString("picUrl")),
             durationMs = o.optLong("duration", 0L),
-            songId = songId.takeIf { it > 0 }?.toString(),
+            songId = songId.takeIf { it.isNotEmpty() },
             artistName = ms?.optJSONArray("artists")?.optJSONObject(0)?.optString("name") ?: "",
             listenerCount = o.optLong("listenerCount", 0L),
             createTime = o.optLong("createTime", 0L),

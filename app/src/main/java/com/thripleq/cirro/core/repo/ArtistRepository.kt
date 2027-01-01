@@ -33,7 +33,7 @@ class ArtistRepository @Inject constructor(
             val a = root.optJSONObject("artist") ?: throw RequestFailedException("artist detail")
             ArtistPage(
                 profile = ArtistProfile(
-                    id = a.optLong("id", 0L).toString(),
+                    id = a.idString("id"),
                     name = a.optString("name"),
                     avatarUrl = httpsUrl(a.optString("picUrl")),
                     briefDesc = a.optString("briefDesc"),
@@ -84,11 +84,11 @@ class ArtistRepository @Inject constructor(
             buildList {
                 if (arr != null) for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    val aid = o.optLong("id", 0L)
-                    if (aid <= 0) continue
+                    val aid = o.idString("id")
+                    if (aid.isEmpty()) continue
                     add(
                         ArtistAlbum(
-                            id = aid.toString(),
+                            id = aid,
                             name = o.optString("name"),
                             coverUrl = httpsUrl(o.optString("picUrl")),
                             artist = o.optJSONArray("artists")?.optJSONObject(0)?.optString("name") ?: "",

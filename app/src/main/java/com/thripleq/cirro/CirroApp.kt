@@ -47,6 +47,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.thripleq.cirro.core.net.ApiPreferences
 import com.thripleq.cirro.core.playback.PlayerHolder
 import com.thripleq.cirro.core.repo.CommentThread
 import com.thripleq.cirro.ui.components.CommentsOpener
@@ -234,6 +235,16 @@ fun CirroApp(startupReady: Boolean = true) {
         navForward = false
         navController.popBackStack()
     }
+    // 未登录时点「去登录」：经典方案走 WebView 网页登录；开放平台方案没有网页登录，
+    // 直接去设置页填写凭据并扫码。
+    fun requestLogin() {
+        if (ApiPreferences.isOpenApi(context)) {
+            Toast.makeText(context, "当前使用开放平台 API，请在设置中配置凭据并扫码登录", Toast.LENGTH_SHORT).show()
+            navController.navigate(Settings) { launchSingleTop = true }
+        } else {
+            navController.navigate(WebLogin)
+        }
+    }
 
     // 评论浮层：盖在被覆盖的页之上（那一页保持打开），不再是「只能从播放页进」——
     // 歌单/榜单页头部的评论胶囊、专辑页也走这里。三个入口的区别只在 threadId
@@ -357,7 +368,7 @@ fun CirroApp(startupReady: Boolean = true) {
                 composable<Home> {
                     HomeScreen(
                         onOpenPlayer = ::openPlayer,
-                        onWebLogin = { navController.navigate(WebLogin) },
+                        onWebLogin = { requestLogin() },
                         islandHeight = islandHeightDp,
                         onShellOpenChange = { shellOpen = it },
                         shared = this@SharedTransitionLayout,
@@ -409,7 +420,7 @@ fun CirroApp(startupReady: Boolean = true) {
                                 navController.navigate(TrackListDestination(source, id, title))
                             }
                         },
-                        onWebLogin = { navController.navigate(WebLogin) },
+                        onWebLogin = { requestLogin() },
                         onOpenSettings = { navController.navigate(Settings) },
                         onOpenPlayer = ::openPlayer,
                         islandHeight = islandHeightDp,
