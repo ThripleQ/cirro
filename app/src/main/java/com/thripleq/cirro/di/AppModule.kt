@@ -42,7 +42,11 @@ object AppModule {
     fun provideDatabase(@ApplicationContext context: Context): CirroDatabase =
         Room.databaseBuilder(context, CirroDatabase::class.java, CirroDatabase.NAME)
             // 没有 destructive fallback：漏一个迁移就是启动崩，所以每个版本都要在这里挂上。
-            .addMigrations(CirroDatabase.MIGRATION_1_2, CirroDatabase.MIGRATION_2_3)
+            .addMigrations(
+                CirroDatabase.MIGRATION_1_2,
+                CirroDatabase.MIGRATION_2_3,
+                CirroDatabase.MIGRATION_3_4,
+            )
             .build()
 
     @Provides

@@ -86,34 +86,6 @@ internal fun legacyPlayUrlItem(data: JSONObject): JSONObject {
     return item
 }
 
-/** 逐字歌词接口的 `lyrics[]` 拼成 LyricRepository 认的 yrc 文本。 */
-internal fun buildYrcFromWordLyrics(data: JSONObject): String {
-    val lines = data.optJSONArray("lyrics") ?: return ""
-    val out = StringBuilder()
-    for (i in 0 until lines.length()) {
-        val line = lines.optJSONObject(i) ?: continue
-        val words = line.optJSONArray("words") ?: continue
-        if (words.length() == 0) continue
-        val body = StringBuilder()
-        for (j in 0 until words.length()) {
-            val w = words.optJSONObject(j) ?: continue
-            val text = w.optString("words").let {
-                if (it == "null" || it == "undefined") "" else it
-            }
-            if (text.isEmpty()) continue
-            val start = longField(w, "suspend", 0L)
-            val dur = longField(w, "duration", 0L)
-            body.append('(').append(start).append(',').append(dur).append(",0)").append(text)
-        }
-        if (body.isEmpty()) continue
-        val start = longField(line, "start", 0L)
-        val dur = longField(line, "duration", 0L)
-        out.append('[').append(start).append(',').append(dur).append(']')
-            .append(body).append('\n')
-    }
-    return out.toString()
-}
-
 private fun longField(o: JSONObject, key: String, default: Long): Long = when (val v = o.opt(key)) {
     is Number -> v.toLong()
     is String -> v.trim().toLongOrNull() ?: default

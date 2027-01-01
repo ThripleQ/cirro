@@ -30,4 +30,12 @@ data class Track(
      * 例外是 `song/like/get`（只回 id 列表）：那种来源拿不到档位，`0` 即「不画徽标」。
      */
     val fee: Int = 0,
+    /**
+     * 开放平台加密 id 对应的经典数字歌曲 id（OpenAPI 歌曲对象里的 `originalId`）。
+     *
+     * 只用于对齐**已下载音频缓存**：旧方案按数字 id 生成缓存键 `cirro://song/<数字id>`，
+     * OpenAPI 的 `id` 是密文串，不把 `originalId` 带进来就只能用密文键，旧缓存全部命中不了。
+     * 经典接口没有这个字段 → 空串（缓存键继续用 [id]）。
+     */
+    val originalId: String = "",
 )

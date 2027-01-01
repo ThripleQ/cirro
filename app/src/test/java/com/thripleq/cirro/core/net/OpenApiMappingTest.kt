@@ -74,28 +74,4 @@ class OpenApiMappingTest {
         assertThat(none.opt("url")).isEqualTo(JSONObject.NULL)
         assertThat(none.optJSONObject("freeTrialInfo")).isNull()
     }
-
-    @Test
-    fun buildYrcFromWordLyrics_emitsLyricRepositoryFormat() {
-        val yrc = buildYrcFromWordLyrics(
-            JSONObject(
-                """
-                {
-                  "lyrics":[
-                    {"start":0,"duration":2000,"words":[
-                      {"suspend":0,"duration":500,"words":"Hel"},
-                      {"suspend":500,"duration":500,"words":"lo "}
-                    ]},
-                    {"start":2000,"duration":1000,"words":[
-                      {"suspend":2000,"duration":1000,"words":"world"}
-                    ]}
-                  ]
-                }
-                """.trimIndent(),
-            ),
-        )
-        assertThat(yrc).isEqualTo(
-            "[0,2000](0,500,0)Hel(500,500,0)lo \n[2000,1000](2000,1000,0)world\n",
-        )
-    }
 }

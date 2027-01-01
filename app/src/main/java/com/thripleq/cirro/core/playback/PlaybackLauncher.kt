@@ -136,8 +136,8 @@ class PlaybackLauncher @Inject constructor() {
  * `Track` 的字段。恢复队列时 `trackMediaItem` 用 [PlaybackStateStore] 里存下的
  * `fee` 重建，所以冷启动也能显示。
  */
-internal fun trackMediaItem(track: Track): MediaItem =
-    MediaItem.Builder()
+internal fun trackMediaItem(track: Track): MediaItem {
+    val builder = MediaItem.Builder()
         .setMediaId(track.id)
         .setUri(PlaybackUrls.uriFor(track.id))
         .setMediaMetadata(
@@ -149,7 +149,15 @@ internal fun trackMediaItem(track: Track): MediaItem =
                 .apply { if (track.durationMs > 0L) setDurationMs(track.durationMs) }
                 .build(),
         )
-        .build()
+    // 缓存键用**经典数字 id**：旧方案把音频存在 `cirro://song/<数字id>`，OpenAPI 的歌曲 id
+    // 是密文串。Media3 的默认 CacheKeyFactory 优先用 DataSpec.key（来自 customCacheKey），
+    // 所以给 OpenAPI 曲目指定数字键就能直接复用旧缓存，不必重新解析地址（很多老歌在个人
+    // 应用下 visible=false 根本不给 playUrl）。解析 URL 仍用 URI 里的 OpenAPI id。
+    if (track.originalId.isNotBlank()) {
+        builder.setCustomCacheKey(PlaybackUrls.uriFor(track.originalId))
+    }
+    return builder.build()
+}
 
 /** MediaItem 元数据里携带的 `Track.fee`（判据口径见 `payTagsOf`）。 */
 internal const val MEDIA_EXTRA_FEE = "cirro.track.fee"

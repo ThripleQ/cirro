@@ -77,6 +77,7 @@ internal object PlaybackStateStore {
                         put("dur", t.durationMs)
                         put("album", t.albumName)
                         put("fee", t.fee)
+                        put("orig", t.originalId)
                     },
                 )
             }
@@ -128,6 +129,9 @@ internal object PlaybackStateStore {
                             albumName = o.optString("album"),
                             // 旧快照没有这一项 → 0（不标 VIP），等下次从列表重排队列时补上。
                             fee = o.optInt("fee"),
+                            // 旧快照没有 orig → 空串；下次从列表重排队列时补上。
+                            originalId = o.optString("orig")
+                                .takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
                         ),
                     )
                 }

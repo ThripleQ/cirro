@@ -211,6 +211,7 @@ internal fun parseBlockSongs(arr: JSONArray?): List<Track> {
                     albumName = al?.optString("name").orEmpty(),
                     albumId = al?.idString("id") ?: "",
                     fee = song?.optInt("fee", 0) ?: 0,
+                    originalId = song?.idString("originalId") ?: "",
                 ),
             )
         }

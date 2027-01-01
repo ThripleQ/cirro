@@ -30,12 +30,15 @@ class EncryptedIdParsersTest {
                   ],
                   "album": {"id": "$albumId", "name": "紫荆花盛开"},
                   "coverImgUrl": "http://p1.music.126.net/b.jpg",
-                  "songFee": 8
+                  "songFee": 8,
+                  "originalId": 1974443814
                 }
                 """.trimIndent(),
             ),
         )!!
         assertThat(t.id).isEqualTo(songId)
+        // originalId 用于复用旧方案按数字 id 建立的音频缓存键。
+        assertThat(t.originalId).isEqualTo("1974443814")
         assertThat(t.albumId).isEqualTo(albumId)
         assertThat(t.artist).isEqualTo("李荣浩")
         assertThat(t.albumName).isEqualTo("紫荆花盛开")

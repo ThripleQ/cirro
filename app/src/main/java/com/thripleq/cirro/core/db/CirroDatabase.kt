@@ -5,10 +5,10 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-/** 集合缓存库（壳 + 曲目）。当前版本 3，见 [MIGRATION_1_2] / [MIGRATION_2_3]。 */
+/** 集合缓存库（壳 + 曲目）。当前版本 4，见各 Migration。 */
 @Database(
     entities = [CollectionEntity::class, CollectionTrackEntity::class],
-    version = 3,
+    version = 4,
     // 导出每版表结构（app/schemas/*.json）：迁移测试与「代码与真实表是否一致」的
     // 校验都靠它。目录由 KSP 的 room.schemaLocation 指定，见 app/build.gradle.kts。
     exportSchema = true,
@@ -61,6 +61,22 @@ abstract class CirroDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     "ALTER TABLE collection_track ADD COLUMN albumId TEXT NOT NULL DEFAULT ''",
+                )
+                db.execSQL("UPDATE collection SET track_fingerprint = ''")
+            }
+        }
+
+        /**
+         * v3 → v4：`collection_track` 加 `originalId` 列，并清空所有壳的指纹。
+         *
+         * 同 [MIGRATION_2_3] 的理由：旧曲目行默认 `''`，而指纹相同会让刷新器直接复用旧行，
+         * 永远补不上 OpenAPI 的 `originalId`（播放缓存键对不上旧缓存）。清空指纹后下次进
+         * 页面做一次全量，把数字 id 写进来；曲目行仍保留先渲染。
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE collection_track ADD COLUMN originalId TEXT NOT NULL DEFAULT ''",
                 )
                 db.execSQL("UPDATE collection SET track_fingerprint = ''")
             }

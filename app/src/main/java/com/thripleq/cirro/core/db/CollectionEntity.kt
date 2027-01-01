@@ -76,6 +76,12 @@ data class CollectionTrackEntity(
      */
     val fee: Int,
     val albumId: String,
+    /**
+     * 开放平台加密 id 对应的经典数字 id（OpenAPI 的 `originalId`）。播放缓存键据此复用
+     * 旧方案按数字 id 缓存的音频（见 [com.thripleq.cirro.core.model.Track.originalId]）。
+     * 经典接口没有 → `''`；加列迁移见 [CirroDatabase.MIGRATION_3_4]。
+     */
+    val originalId: String,
 )
 
 /** 壳 + 曲目的一次查询结果。 */

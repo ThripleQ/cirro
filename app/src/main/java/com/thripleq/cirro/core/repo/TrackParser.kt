@@ -72,6 +72,9 @@ fun parseTrack(o: JSONObject?): Track? {
                 else -> explicit ?: 0
             }
         },
+        // OpenAPI 歌曲对象带 originalId（经典数字 id）；经典接口没有 → 空串。
+        // 播放缓存键据此复用旧方案按数字 id 缓存的音频（见 Track / trackMediaItem）。
+        originalId = o.idString("originalId"),
     )
 }
 
