@@ -525,6 +525,9 @@ fun CirroApp(startupReady: Boolean = true) {
                 state = dockState,
                 selected = selectedTab,
                 onSelectTab = { tab ->
+                    // 先落地选中态：不依赖 navigate 后重组时路由匹配能否命中，
+                    // 点「我的」等 tab 时胶囊立刻亮起；详情页时仍由 lastTab 保持。
+                    lastTab = tab
                     navController.navigate(tab.route) {
                         popUpTo(navController.graph.findStartDestination().id) {
                             saveState = true
