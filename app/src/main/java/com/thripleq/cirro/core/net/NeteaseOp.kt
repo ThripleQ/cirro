@@ -142,4 +142,12 @@ object NeteaseOp {
      * 身份（见 libnetease `ne_scrobble`）。调用方必须先过用户开关（默认关）。
      */
     const val SCROBBLE = 54
+
+    /**
+     * 心动模式 / 智能播放队列 `/api/playmode/intelligence/list`（args: songId, playlistId）。
+     *
+     * 需经典登录 Cookie；以红心歌单和种子歌曲生成一批「红心歌曲 + 相似推荐」混合队列
+     * （约 150 首，含 `songInfo`）。未登录返回 code=301。
+     */
+    const val HEART_MODE = 55
 }

@@ -47,6 +47,9 @@ class ProfileRepository @Inject constructor(
     private var purchasedSongsCache: List<Track>? = null
     private var purchasedAlbumsCache: List<Album>? = null
 
+    /** 「我喜欢的音乐」歌单 id（uid → id）：心动模式接口必须有它当 pid。 */
+    private var likedPlaylistIdCache: Pair<Long, String>? = null
+
     /** 登录/登出后调用：丢弃账号短缓存，并清掉集合副本（收藏态与收藏数都是随账号变的）。 */
     suspend fun invalidateAccount() {
         cachedProfile = null
@@ -54,6 +57,7 @@ class ProfileRepository @Inject constructor(
         purchasedSongsCache = null
         purchasedAlbumsCache = null
         likedCache.clear()
+        likedPlaylistIdCache = null
         refresher.clear()
     }
 
@@ -184,6 +188,65 @@ class ProfileRepository @Inject constructor(
         if (ids.isNullOrEmpty()) return@withContext emptyList()
         songDetails(ids).also { likedCache[uid.toString()] = it }
     }
+
+    /**
+     * 「我喜欢的音乐」歌单 id（`specialType == 5`，或名称兜底）。
+     *
+     * 心动模式接口 `/api/playmode/intelligence/list` 必传 `playlistId`，官方客户端
+     * 一律用这个歌单；它不在 [playlists] 的返回里（那条专门剔除了 specialType=5）。
+     * 同一账号在进程内缓存一次，避免每次点心动模式都多打一次用户歌单列表。
+     */
+    suspend fun likedPlaylistId(uid: Long): String? = withContext(Dispatchers.IO) {
+        likedPlaylistIdCache?.let { (cachedUid, id) ->
+            if (cachedUid == uid) return@withContext id
+        }
+        // 必须走经典：心动模式接口要经典数字歌单 id，OpenAPI 歌单 id 是密文。
+        val r = gateway.callClassic(NeteaseOp.USER_PLAYLIST, uid.toString(), "100", "0")
+        if (r.err != 0 || r.code != 200) return@withContext null
+        val found = try {
+            val arr = JSONObject(String(r.body, Charsets.UTF_8)).optJSONArray("playlist")
+                ?: return@withContext null
+            var hit: String? = null
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.idString("id")
+                if (id.isEmpty()) continue
+                if (o.looseLong("specialType", 0L) == 5L || o.optString("name") == "我喜欢的音乐") {
+                    hit = id
+                    break
+                }
+            }
+            hit
+        } catch (e: Exception) {
+            Log.e("ProfileRepository", "likedPlaylistId parse failed: ${e.message}")
+            null
+        }
+        if (found != null) likedPlaylistIdCache = uid to found
+        found
+    }
+
+    /**
+     * 红心歌曲 id 列表（心动模式挑种子用）；只拉 id，不拉整份歌曲详情。
+     * 同样强制经典：种子 id 要传给经典心动模式接口，不能用 OpenAPI 密文 id。
+     */
+    suspend fun likedSongIds(uid: Long): List<String> =
+        withContext(Dispatchers.IO) {
+            val r = gateway.callClassic(NeteaseOp.LIKE_LIST, uid.toString())
+            if (r.err != 0 || r.body.isEmpty()) return@withContext emptyList()
+            try {
+                val arr = JSONObject(String(r.body, Charsets.UTF_8)).optJSONArray("ids")
+                    ?: return@withContext emptyList()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val id = arr.idString(i)
+                        if (id.isNotEmpty()) add(id)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ProfileRepository", "likedSongIds parse failed: ${e.message}")
+                emptyList()
+            }
+        }
 
     /**
      * 已购单曲。分页拉全，避免上限 100。结果内存缓存。

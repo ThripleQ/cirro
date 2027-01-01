@@ -25,7 +25,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -390,8 +394,10 @@ internal data class KanadeCardModel(
     val badge: String?,
     val source: String,
     val id: String,
-    /** 非空 = 点了直接播一批歌（漫游 / 艺人），不走列表壳。 */
+    /** 非空 = 点了直接播一批歌（漫游 / 艺人 / 心动模式），不走列表壳。 */
     val playKind: String? = null,
+    /** 卡面用内置「心动模式」红心视觉（不依赖封面图）。 */
+    val heartCover: Boolean = false,
     /**
      * 卡面**还在路上**（只有「私人漫游 / 相似艺人」会为 true，见
      * [com.thripleq.cirro.ui.home.HomeViewModel.FeaturedCard.coverPending]）：
@@ -576,6 +582,24 @@ private fun KanadeCard(
                         .shimmer()
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
+            } else if (card.heartCover) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFE53955), Color(0xFFFF7A6B)),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Favorite,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.fillMaxSize(0.42f),
+                    )
+                }
             } else {
                 // showName = false：**封面上不再叠一次名字**。
                 //

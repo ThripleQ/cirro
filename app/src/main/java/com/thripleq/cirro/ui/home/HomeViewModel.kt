@@ -1,6 +1,7 @@
 package com.thripleq.cirro.ui.home
 
 import android.content.Context
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.thripleq.cirro.core.net.ApiPreferences
@@ -250,6 +251,19 @@ sealed interface HomeUiState {
                         ),
                     )
                 }
+                // 心动模式：网易云在「精选推荐」里的功能入口 —— 以红心歌单和随机红心歌
+                // 为种子生成「红心歌曲 + 相似推荐」混合队列（见 HomeRepository.heartModeSongs）。
+                // 需登录；未登录时不展示（点开也不会凭空成功）。
+                if (loggedIn) {
+                    add(
+                        FeaturedCard(
+                            "heart", null,
+                            "心动模式", "你的红心歌曲和相似推荐", "heart", "",
+                            playKind = HomeViewModel.PLAY_HEART,
+                            heartCover = true,
+                        ),
+                    )
+                }
                 privateRadar?.let {
                     add(
                         FeaturedCard(
@@ -332,6 +346,8 @@ data class FeaturedCard(
     val id: String,
     /** null = 点开列表壳；[HomeViewModel.PLAY_RADIO] / [PLAY_ARTIST] = 拉一批直接播。 */
     val playKind: String? = null,
+    /** 卡面用内置的「心动模式」红心视觉（不依赖封面图）。 */
+    val heartCover: Boolean = false,
     /**
      * 卡面**还在路上**（[Ready.cardFacesSettled] = false）→ 卡面画微光占位而不是空封面。
      *
@@ -358,6 +374,9 @@ class HomeViewModel @Inject constructor(
 
         /** [FeaturedCard.playKind]：点了播「种子歌所属艺人」的热门歌。 */
         const val PLAY_ARTIST = "artist"
+
+        /** [FeaturedCard.playKind]：点了开启心动模式（红心歌曲 + 相似推荐队列）。 */
+        const val PLAY_HEART = "heart"
 
         /** 场景音乐取几个场景 / 情感标签（kanade 实测首屏 3 张，多给几张可横滑）。 */
         const val SCENE_TAG_COUNT = 8
@@ -686,9 +705,14 @@ class HomeViewModel @Inject constructor(
                 PLAY_ARTIST -> homeRepo.artistRadio(seed).ifEmpty { homeRepo.radioSongs("10") }
                 PLAY_SONG_SIMI -> seed?.let { homeRepo.simiSongs(it) }.orEmpty()
                     .ifEmpty { homeRepo.radioSongs("10") }
+                PLAY_HEART -> homeRepo.heartModeSongs()
                 else -> homeRepo.radioSongs("10")
             }
-            if (tracks.isNotEmpty()) playback.play(context, tracks, 0)
+            if (tracks.isNotEmpty()) {
+                playback.play(context, tracks, 0)
+            } else if (kind == PLAY_HEART) {
+                Toast.makeText(context, "心动模式暂时没有可播放的歌曲", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 }

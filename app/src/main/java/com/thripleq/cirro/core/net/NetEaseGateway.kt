@@ -75,6 +75,15 @@ class NetEaseGateway(
         withContext(io) { callBlocking(op, *args) }
 
     /**
+     * 强制走经典 Cookie / libnetease 接口（即使当前是 OpenAPI 方案）。
+     *
+     * 供少数只有经典侧才成立的接口/参数使用：例如心动模式及其前置的「我喜欢的音乐」
+     * 歌单 id、红心歌曲 id 都必须是经典数字 id，不能拿 OpenAPI 密文 id 去调。
+     */
+    suspend fun callClassic(op: Int, vararg args: String): ApiResult =
+        withContext(io) { CirroNative.request(op, args) }
+
+    /**
      * Blocking variant for callers that are already on a background thread and
      * cannot suspend — notably [androidx.media3.datasource.ResolvingDataSource]'s
      * resolver, which runs on ExoPlayer's loading thread and must return a URL

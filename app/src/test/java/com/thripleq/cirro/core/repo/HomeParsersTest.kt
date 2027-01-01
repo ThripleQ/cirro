@@ -113,6 +113,86 @@ class HomeParsersTest {
         assertThat(parseBlockSongs(JSONArray())).isEmpty()
     }
 
+    // ------------------------------------------------------------ parseHeartModeSongs
+
+    private fun heartItem(
+        id: Long,
+        name: String,
+        recommended: Boolean,
+        fee: Int = 0,
+    ) = JSONObject().apply {
+        put("id", id)
+        put("alg", if (recommended) "Alg_AI" else "Alg_RH")
+        put("recommended", recommended)
+        put(
+            "songInfo",
+            JSONObject()
+                .put("id", id)
+                .put("name", name)
+                .put("fee", fee)
+                .put("dt", 200_000L)
+                .put("ar", JSONArray().put(JSONObject().put("name", "歌手")))
+                .put(
+                    "al",
+                    JSONObject()
+                        .put("id", 88L)
+                        .put("name", "专辑")
+                        .put("picUrl", "http://p1.music.126.net/a.jpg"),
+                ),
+        )
+    }
+
+    /** 心动模式 data[] 是 {id,alg,recommended,songInfo} 包装对象，按原顺序解析。 */
+    @Test
+    fun heartMode_parsesWrappedSongInfoInOrder() {
+        val root = JSONObject().put("code", 200).put(
+            "data",
+            JSONArray()
+                .put(heartItem(101L, "红心歌", recommended = false, fee = 1))
+                .put(heartItem(202L, "推荐歌", recommended = true, fee = 4)),
+        )
+        val tracks = parseHeartModeSongs(root)
+        assertThat(tracks.map { it.id }).containsExactly("101", "202").inOrder()
+        assertThat(tracks.map { it.name }).containsExactly("红心歌", "推荐歌").inOrder()
+        assertThat(tracks[0].fee).isEqualTo(1)
+        assertThat(tracks[1].fee).isEqualTo(4)
+        assertThat(tracks[0].artist).isEqualTo("歌手")
+        assertThat(tracks[0].albumId).isEqualTo("88")
+        assertThat(tracks[0].artworkUrl).isEqualTo("https://p1.music.126.net/a.jpg")
+    }
+
+    /** 下架/占位条目的 songInfo 缺失或 songInfo.id 无效时跳过；重复 id 只留第一次。 */
+    @Test
+    fun heartMode_skipsBrokenAndDuplicateItems() {
+        val broken = JSONObject().put("id", 999L).put("recommended", false)
+        val zeroSong = JSONObject()
+            .put("id", 2078005474L)
+            .put(
+                "songInfo",
+                JSONObject().put("id", 0L).put("name", ""),
+            )
+        val duplicate = heartItem(101L, "重复", recommended = true)
+        val root = JSONObject().put("code", 200).put(
+            "data",
+            JSONArray()
+                .put(heartItem(101L, "红心歌", recommended = false))
+                .put(broken)
+                .put(zeroSong)
+                .put(duplicate)
+                .put(heartItem(303L, "下一首", recommended = true)),
+        )
+        val tracks = parseHeartModeSongs(root)
+        assertThat(tracks.map { it.id }).containsExactly("101", "303").inOrder()
+        assertThat(tracks[0].name).isEqualTo("红心歌")
+    }
+
+    @Test
+    fun heartMode_requiresOkCodeAndDataArray() {
+        assertThat(parseHeartModeSongs(JSONObject().put("code", 301))).isEmpty()
+        assertThat(parseHeartModeSongs(JSONObject().put("code", 200))).isEmpty()
+        assertThat(parseHeartModeSongs(JSONObject().put("code", 200).put("data", JSONArray()))).isEmpty()
+    }
+
     // ------------------------------------------------------------------ parseCards
 
     /** `/weapi/playlist/list`（场景音乐）走 `playlists` 键。 */

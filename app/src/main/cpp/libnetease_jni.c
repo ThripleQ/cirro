@@ -250,6 +250,8 @@ static ne_resp *dispatch(int op, int narg, const char *const a[]) {
         /* 54: 播放上报 clientlog eapi（args: songId, sourceId, timeSec, source）。
          * 写接口 —— 只在设置页开关打开且已登录时由 ScrobbleReporter 调用。 */
         case 54: return ne_scrobble(A(0), A(1), A(2), A(3));
+        /* 55: 心动模式 / 网易云智能播放队列（args: songId, playlistId）。 */
+        case 55: return ne_playmode_intelligence(A(0), A(1));
         default: return NULL;
     }
 #undef A

@@ -220,6 +220,40 @@ internal fun parseBlockSongs(arr: JSONArray?): List<Track> {
 }
 
 /**
+ * 解析心动模式接口 `/api/playmode/intelligence/list` 的 `data[]`。
+ *
+ * 实测（2026-12，登录态探针）每个元素是包装对象：
+ * `{ id, alg, recommended, songInfo: {标准 song 对象} }`，一次约 150 首，红心歌曲
+ * （recommended=false）和相似推荐（recommended=true）混合。`songInfo` 缺失或 id 无效的
+ * 条目（下架/不可播占位）直接跳过；外层 id 只在 songInfo 缺 id 时兜底。
+ * 其余层级不认识的字段一律不猜 —— 按原顺序返回，队列顺序就是服务端推荐顺序。
+ */
+internal fun parseHeartModeSongs(root: JSONObject): List<Track> {
+    if (root.optInt("code", 200) != 200) return emptyList()
+    val data = root.optJSONArray("data") ?: return emptyList()
+    return buildList {
+        val seen = HashSet<String>()
+        for (i in 0 until data.length()) {
+            val item = data.optJSONObject(i) ?: continue
+            val nested = item.optJSONObject("songInfo")
+                ?: item.optJSONObject("song")
+                ?: item.optJSONObject("songDetail")
+            val raw = nested ?: item.takeIf { it.has("name") } ?: continue
+            if (raw.optString("name").isBlank()) continue
+            val outerId = item.idString("id")
+            val song = if (raw.idString("id").isEmpty() && outerId.isNotEmpty()) {
+                JSONObject(raw.toString()).put("id", outerId)
+            } else {
+                raw
+            }
+            val track = parseTrack(song) ?: continue
+            if (track.name.isBlank()) continue
+            if (seen.add(track.id)) add(track)
+        }
+    }
+}
+
+/**
  * 解析 block 流里 creative 卡片（结构见 [HomeRepository.radarPlaylists]）。
  *
  * 歌单名形如「华晨宇的歌,总令人心动|华语私人雷达」—— 竖线前是推荐理由、

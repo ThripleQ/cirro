@@ -330,6 +330,34 @@ class HomeRepository @Inject constructor(
     }
 
     /**
+     * 心动模式（网易云「心动模式 / 智能播放」）。
+     *
+     * 语义：以「我喜欢的音乐」歌单和一首随机红心歌为种子，调用
+     * `/api/playmode/intelligence/list` 生成一批**红心歌曲 + 相似推荐**混合队列
+     * （2026-12 实测一次约 150 首）。不是固定的相似歌单，所以点开直接播、不入
+     * 列表壳（与私人漫游 / 相似歌曲 / 相似艺人同属功能卡）。
+     *
+     * 需要经典 Cookie（该接口只在经典 /weapi 侧）；未登录或红心歌单为空返回空表，
+     * 交给调用方提示 / 不动作。随机种子每次点都可能换一批，符合官方「智能播放」观感。
+     */
+    suspend fun heartModeSongs(): List<Track> = withContext(Dispatchers.IO) {
+        val account = profileRepo.account() ?: return@withContext emptyList()
+        val playlistId = profileRepo.likedPlaylistId(account.uid)
+            ?: return@withContext emptyList()
+        val seeds = profileRepo.likedSongIds(account.uid)
+        val seed = seeds.randomOrNull() ?: return@withContext emptyList()
+        // 心动模式只在经典接口，前置的种子/歌单 id 也已在 ProfileRepository 强制走经典。
+        val r = gateway.callClassic(NeteaseOp.HEART_MODE, seed, playlistId)
+        dbg { "heartMode seed=$seed pid=$playlistId err=${r.err} code=${r.code} len=${r.body.size}" }
+        if (r.err != 0 || r.body.isEmpty()) return@withContext emptyList()
+        try {
+            parseHeartModeSongs(JSONObject(String(r.body, Charsets.UTF_8)))
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
      * 「相似艺人」卡的内容（kanade 源码里这张卡的标识就是 `artist_fm`）。
      *
      * **正经链路**（2026-10-04 换掉旧的三段拼）：
