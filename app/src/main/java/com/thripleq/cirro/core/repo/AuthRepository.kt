@@ -1,8 +1,12 @@
 package com.thripleq.cirro.core.repo
 
+import android.content.Context
 import android.webkit.CookieManager
+import com.thripleq.cirro.core.net.ApiPreferences
 import com.thripleq.cirro.core.net.CookieStore
 import com.thripleq.cirro.core.net.NetEaseGateway
+import com.thripleq.cirro.core.net.OpenApiClient
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -29,6 +33,8 @@ import javax.inject.Singleton
 class AuthRepository @Inject constructor(
     private val gateway: NetEaseGateway,
     private val cookies: CookieStore,
+    private val openApi: OpenApiClient,
+    @ApplicationContext private val context: Context,
 ) {
 
     /** 合入一份浏览器导出的 cookie 串并落盘（下次冷启动据此恢复登录态）。 */
@@ -37,11 +43,18 @@ class AuthRepository @Inject constructor(
     }
 
     /**
-     * 登出：清掉三处 cookie（文件 / C 层 jar / WebView 商店）。
-     * **只管 C 层那一半** —— 账号缓存、收藏/已购镜像
+     * 登出：清掉当前 API 方案的登录态。
+     * **只管登录态那一半** —— 账号缓存、收藏/已购镜像
      * 由调用方一并失效（见 `ProfileViewModel.logout`），它们不是登录态，不该由这里代劳。
+     *
+     * 两套方案的登录态互不影响：经典方案清三处 cookie（文件 / C 层 jar / WebView 商店）；
+     * 开放平台方案清 user token。这样切回另一套方案时登录态还在。
      */
     fun clearCookies() {
+        if (ApiPreferences.isOpenApi(context)) {
+            openApi.clearUserTokens()
+            return
+        }
         cookies.delete()
         gateway.reloadCookies()
         // WebView 商店：removeAllCookies 是异步的（内部走后台线程），这里不接回调 ——

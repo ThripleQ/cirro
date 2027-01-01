@@ -39,21 +39,29 @@ fun httpsUrl(url: String?): String? = url
  */
 fun parseTrack(o: JSONObject?): Track? {
     if (o == null) return null
-    val id = o.optLong("id", 0L)
-    if (id <= 0) return null
+    // OpenAPI 返回的歌曲/专辑 id 是密文串，经典接口是数字；按不透明字符串统一接收。
+    val id = o.idString("id")
+    if (id.isEmpty()) return null
     val al = o.optJSONObject("al") ?: o.optJSONObject("album")
+    val alCover = al?.optString("picUrl")?.takeIf { it.isNotBlank() && it != "null" }
+    val topCover = o.optString("coverImgUrl").takeIf { it.isNotBlank() && it != "null" }
     return Track(
-        id = id.toString(),
+        id = id,
         name = o.optString("name"),
         artist = o.optJSONArray("ar")?.optJSONObject(0)?.optString("name")
             ?: o.optJSONArray("artists")?.optJSONObject(0)?.optString("name") ?: "",
-        artworkUrl = httpsUrl(al?.optString("picUrl")),
+        artworkUrl = httpsUrl(alCover ?: topCover),
         // dt 有时给 0（老端点），那种情况下才看 duration。
         durationMs = o.optLong("dt", 0L).takeIf { it > 0L } ?: o.optLong("duration", 0L),
         albumName = al?.optString("name") ?: "",
-        albumId = al?.optLong("id", 0L)?.takeIf { it > 0L }?.toString() ?: "",
+        albumId = al?.idString("id") ?: "",
         // 老端点没有这个字段 → 0（不画徽标），与「免费」同形，可接受。
-        fee = o.optInt("fee", 0),
+        // OpenAPI 歌曲对象用 songFee；两者都认。
+        fee = when {
+            o.has("fee") -> o.optInt("fee", 0)
+            o.has("songFee") -> o.optInt("songFee", 0)
+            else -> 0
+        },
     )
 }
 

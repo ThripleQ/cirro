@@ -30,8 +30,8 @@ internal fun parseOwnedSongIds(root: JSONObject): Set<String>? {
         ?: return emptySet()
     return buildSet {
         for (i in 0 until list.length()) {
-            val id = list.optJSONObject(i)?.optLong("songId", 0L) ?: 0L
-            if (id > 0) add(id.toString())
+            val id = list.optJSONObject(i)?.idString("songId", "id") ?: ""
+            if (id.isNotEmpty()) add(id)
         }
     }
 }
@@ -51,8 +51,8 @@ internal fun parseOwnedAlbumIds(root: JSONObject): Set<String>? {
     return buildSet {
         for (i in 0 until list.length()) {
             val o = list.optJSONObject(i) ?: continue
-            val id = o.optLong("albumId", o.optLong("id", 0L))
-            if (id > 0) add(id.toString())
+            val id = o.idString("albumId", "id")
+            if (id.isNotEmpty()) add(id)
         }
     }
 }
@@ -68,8 +68,8 @@ internal fun parseSubscribedAlbumIds(root: JSONObject): Set<String>? {
     val arr = root.optJSONArray("data") ?: return null
     return buildSet {
         for (i in 0 until arr.length()) {
-            val id = arr.optJSONObject(i)?.optLong("id", 0L) ?: 0L
-            if (id > 0) add(id.toString())
+            val id = arr.optJSONObject(i)?.idString("id") ?: ""
+            if (id.isNotEmpty()) add(id)
         }
     }
 }
@@ -84,8 +84,8 @@ internal fun parseLikedIds(root: JSONObject): Set<String>? {
     val arr = root.optJSONArray("ids") ?: return null
     return buildSet {
         for (i in 0 until arr.length()) {
-            val id = arr.optLong(i, 0L)
-            if (id > 0) add(id.toString())
+            val id = arr.idString(i)
+            if (id.isNotEmpty()) add(id)
         }
     }
 }

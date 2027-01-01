@@ -38,14 +38,16 @@ class SearchRepository @Inject constructor(
             buildList {
                 if (arr != null) for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    val id = o.optLong("id", 0L)
-                    if (id <= 0) continue
+                    val id = o.idString("id")
+                    if (id.isEmpty()) continue
                     add(
                         SearchPlaylist(
-                            id = id.toString(),
+                            id = id,
                             name = o.str("name"),
                             coverUrl = httpsUrl(o.str("coverImgUrl")),
-                            creator = o.optJSONObject("creator")?.str("nickname") ?: "",
+                            creator = o.optJSONObject("creator")?.str("nickname")
+                                ?.ifBlank { o.str("creatorNickName") }
+                                ?: o.str("creatorNickName"),
                             trackCount = o.optLong("trackCount", 0L),
                             playCount = o.optLong("playCount", 0L),
                         ),
@@ -61,14 +63,14 @@ class SearchRepository @Inject constructor(
             buildList {
                 if (arr != null) for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    val id = o.optLong("id", 0L)
-                    if (id <= 0) continue
+                    val id = o.idString("id")
+                    if (id.isEmpty()) continue
                     val artist = o.optJSONObject("artist")?.str("name")
                         ?: o.optJSONArray("artists")?.optJSONObject(0)?.str("name")
                         ?: ""
                     add(
                         SearchAlbum(
-                            id = id.toString(),
+                            id = id,
                             name = o.str("name"),
                             coverUrl = httpsUrl(o.str("picUrl")),
                             artist = artist,
@@ -87,11 +89,11 @@ class SearchRepository @Inject constructor(
             buildList {
                 if (arr != null) for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    val id = o.optLong("id", 0L)
-                    if (id <= 0) continue
+                    val id = o.idString("id")
+                    if (id.isEmpty()) continue
                     add(
                         SearchArtist(
-                            id = id.toString(),
+                            id = id,
                             name = o.str("name"),
                             avatarUrl = httpsUrl(o.str("picUrl")),
                             albumSize = o.optLong("albumSize", 0L),
@@ -109,11 +111,11 @@ class SearchRepository @Inject constructor(
             buildList {
                 if (arr != null) for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    val id = o.optLong("id", 0L)
-                    if (id <= 0) continue
+                    val id = o.idString("id")
+                    if (id.isEmpty()) continue
                     add(
                         SearchRadio(
-                            id = id.toString(),
+                            id = id,
                             name = o.str("name"),
                             coverUrl = httpsUrl(o.str("picUrl")),
                             djName = o.optJSONObject("dj")?.str("nickname") ?: "",

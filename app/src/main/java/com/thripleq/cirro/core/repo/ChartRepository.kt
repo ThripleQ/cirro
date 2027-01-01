@@ -43,11 +43,11 @@ class ChartRepository @Inject constructor(
             buildList {
                 for (i in 0 until list.length()) {
                     val obj = list.optJSONObject(i) ?: continue
-                    val id = obj.optLong("id", 0L)
-                    if (id <= 0) continue
+                    val id = obj.idString("id")
+                    if (id.isEmpty()) continue
                     add(
                         Chart(
-                            id = id.toString(),
+                            id = id,
                             name = obj.optString("name"),
                             coverUrl = httpsUrl(obj.optString("coverImgUrl")),
                             tracks = parseTracks(obj.optJSONArray("tracks")),

@@ -68,7 +68,7 @@ class CommentRepository @Inject constructor(
                 val replied = o.optJSONArray("beReplied")?.optJSONObject(0)
                 add(
                     Comment(
-                        id = o.optLong("commentId", 0L).toString(),
+                        id = o.idString("commentId", "id"),
                         nickname = user?.optString("nickname") ?: "",
                         avatarUrl = httpsUrl(user?.optString("avatarUrl")),
                         content = o.optString("content"),

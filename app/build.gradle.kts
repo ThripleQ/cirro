@@ -177,6 +177,9 @@ dependencies {
     // networking — the Kotlin/OkHttp layer that replaces libnetease's curl
     implementation(libs.okhttp)
 
+    // 开放平台扫码登录：本地生成登录二维码位图
+    implementation(libs.zxing.core)
+
     // image loading
     implementation(libs.coil.compose)
 

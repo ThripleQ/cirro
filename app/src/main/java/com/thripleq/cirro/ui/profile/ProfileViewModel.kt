@@ -1,7 +1,11 @@
 package com.thripleq.cirro.ui.profile
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.thripleq.cirro.core.net.ApiPreferences
+import com.thripleq.cirro.core.net.OpenApiBridge
+import com.thripleq.cirro.core.net.OpenApiClient
 import com.thripleq.cirro.core.repo.AuthRepository
 import com.thripleq.cirro.core.repo.LibraryStateStore
 import com.thripleq.cirro.core.model.ProfileData
@@ -9,13 +13,19 @@ import com.thripleq.cirro.core.repo.ProfileRepository
 import com.thripleq.cirro.core.util.RefreshGate
 import com.thripleq.cirro.ui.components.OwnedTracks
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 sealed interface ProfileUiState {
@@ -24,6 +34,16 @@ sealed interface ProfileUiState {
     data class LoggedIn(val data: ProfileData) : ProfileUiState
     data class Error(val message: String) : ProfileUiState
 }
+
+/** 设置页开放平台扫码登录的状态。 */
+data class OpenApiLoginUiState(
+    val active: Boolean = false,
+    val starting: Boolean = false,
+    val qrUrl: String = "",
+    val status: String = "",
+    val error: String = "",
+    val success: Boolean = false,
+)
 
 /**
  * 「我的」页状态。
@@ -37,7 +57,15 @@ class ProfileViewModel @Inject constructor(
     private val repository: ProfileRepository,
     private val library: LibraryStateStore,
     private val auth: AuthRepository,
+    private val openApi: OpenApiClient,
+    private val openApiBridge: OpenApiBridge,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
+
+    private val _openApiLogin = MutableStateFlow(OpenApiLoginUiState())
+    val openApiLogin: StateFlow<OpenApiLoginUiState> = _openApiLogin.asStateFlow()
+
+    private var qrLoginJob: Job? = null
 
     private val _uiState = MutableStateFlow<ProfileUiState>(ProfileUiState.Loading)
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
@@ -166,12 +194,152 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             _busy.value = true
             auth.clearCookies()
+            openApiBridge.clearCaches()
             repository.invalidateAccount()
             library.invalidate()
             enterGate.reset()
             _busy.value = false
             _uiState.value = ProfileUiState.LoggedOut
         }
+    }
+
+    // ── 开放平台 OpenAPI 方案 ─────────────────────────────────
+
+    /** 设置页切换 API 方案后调用：清账号缓存/收藏镜像，重新读当前方案下的登录态。 */
+    fun onApiModeChanged() {
+        qrLoginJob?.cancel()
+        _openApiLogin.value = OpenApiLoginUiState()
+        openApiBridge.clearCaches()
+        viewModelScope.launch {
+            _busy.value = true
+            repository.invalidateAccount()
+            library.invalidate()
+            enterGate.reset()
+            _uiState.value = ProfileUiState.Loading
+            _busy.value = false
+            refreshInternal(silent = false)
+        }
+    }
+
+    /** 保存开放平台 AppID/AppSecret/私钥。凭据变化会清 token，所以随后按当前状态刷新。 */
+    fun saveOpenApiCredentials(
+        appId: String,
+        appSecret: String,
+        privateKey: String,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        val err = openApi.saveCredentials(appId, appSecret, privateKey)
+        if (err != null) {
+            onDone(false, err)
+            return
+        }
+        onDone(true, "")
+        openApiBridge.clearCaches()
+        if (ApiPreferences.isOpenApi(appContext)) {
+            onApiModeChanged()
+        }
+    }
+
+    /** 开始开放平台扫码登录：取二维码并轮询；成功后落盘 token 并刷新「我的」页。 */
+    fun startOpenApiQrLogin() {
+        qrLoginJob?.cancel()
+        _openApiLogin.value = OpenApiLoginUiState(active = true, starting = true)
+        qrLoginJob = viewModelScope.launch {
+            val started = withContext(Dispatchers.IO) {
+                runCatching { openApi.createQrCode() }.getOrElse {
+                    OpenApiClient.QrStartResult(false, message = it.message ?: "生成二维码失败")
+                }
+            }
+            if (!started.ok) {
+                _openApiLogin.value = OpenApiLoginUiState(
+                    active = true,
+                    error = started.message.ifBlank { "生成二维码失败" },
+                )
+                return@launch
+            }
+            _openApiLogin.value = OpenApiLoginUiState(
+                active = true,
+                qrUrl = started.qrUrl,
+                status = "等待扫码",
+            )
+            val deadline = System.currentTimeMillis() + 295_000L
+            var transientErrors = 0
+            while (isActive && _openApiLogin.value.active && System.currentTimeMillis() < deadline) {
+                delay(2_000)
+                if (!isActive) break
+                val poll = withContext(Dispatchers.IO) {
+                    runCatching { openApi.pollQrCode(started.uniKey) }.getOrElse {
+                        OpenApiClient.QrPollResult(-1, it.message ?: "网络异常，请稍后重试", networkError = true)
+                    }
+                }
+                if (!isActive) break
+                if (poll.networkError) {
+                    transientErrors++
+                    if (transientErrors >= 5) {
+                        _openApiLogin.value = _openApiLogin.value.copy(error = poll.message.ifBlank { "网络异常，请重试" })
+                        return@launch
+                    }
+                    _openApiLogin.value = _openApiLogin.value.copy(status = "网络异常，正在重试…")
+                    continue
+                }
+                transientErrors = 0
+                when (poll.status) {
+                    801, 802 -> {
+                        _openApiLogin.value = _openApiLogin.value.copy(status = poll.message)
+                    }
+                    803 -> {
+                        val ok = completeOpenApiLogin()
+                        _openApiLogin.value = if (ok) {
+                            _openApiLogin.value.copy(status = "登录成功", success = true)
+                        } else {
+                            _openApiLogin.value.copy(error = "授权成功但读取资料失败，请稍后重试")
+                        }
+                        return@launch
+                    }
+                    800, 804 -> {
+                        _openApiLogin.value = _openApiLogin.value.copy(
+                            error = poll.message.ifBlank { "二维码不存在或已过期" },
+                        )
+                        return@launch
+                    }
+                    else -> {
+                        _openApiLogin.value = _openApiLogin.value.copy(
+                            error = poll.message.ifBlank { "登录失败（${poll.status}）" },
+                        )
+                        return@launch
+                    }
+                }
+            }
+            if (isActive && _openApiLogin.value.active && !_openApiLogin.value.success && _openApiLogin.value.error.isBlank()) {
+                _openApiLogin.value = _openApiLogin.value.copy(error = "二维码已过期，请刷新")
+            }
+        }
+    }
+
+    fun dismissOpenApiLogin() {
+        qrLoginJob?.cancel()
+        qrLoginJob = null
+        _openApiLogin.value = OpenApiLoginUiState()
+    }
+
+    private suspend fun completeOpenApiLogin(): Boolean {
+        _busy.value = true
+        openApiBridge.clearCaches()
+        repository.invalidateAccount()
+        library.invalidate()
+        enterGate.reset()
+        val account = repository.account()
+        if (account == null) {
+            _busy.value = false
+            _uiState.value = ProfileUiState.LoggedOut
+            return false
+        }
+        library.ensureOwnedLoaded(account.uid)
+        val data = repository.loadProfile(account)
+        _busy.value = false
+        if (data == null) return false
+        _uiState.value = ProfileUiState.LoggedIn(data)
+        return true
     }
 
     /**

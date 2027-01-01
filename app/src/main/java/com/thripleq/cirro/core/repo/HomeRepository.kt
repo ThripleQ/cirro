@@ -263,14 +263,14 @@ class HomeRepository @Inject constructor(
                     if (children != null) {
                         for (j in 0 until children.length()) {
                             val c = children.optJSONObject(j) ?: continue
-                            val cid = c.optLong("tagId", 0L)
-                            val cname = c.optString("tagName")
-                            if (cid > 0 && cname.isNotBlank()) add(StyleTag(cid.toString(), cname))
+                            val cid = c.idString("tagId", "id")
+                            val cname = c.optString("tagName").ifBlank { c.optString("name") }
+                            if (cid.isNotEmpty() && cname.isNotBlank()) add(StyleTag(cid, cname))
                         }
                     } else {
-                        val id = o.optLong("tagId", o.optLong("id", 0L))
+                        val id = o.idString("tagId", "id")
                         val name = o.optString("tagName").ifBlank { o.optString("name") }
-                        if (id > 0 && name.isNotBlank()) add(StyleTag(id.toString(), name))
+                        if (id.isNotEmpty() && name.isNotBlank()) add(StyleTag(id, name))
                     }
                 }
             }
@@ -364,7 +364,7 @@ class HomeRepository @Inject constructor(
             val song = firstArray(JSONObject(String(d.body, Charsets.UTF_8)), "songs")
                 ?.optJSONObject(0)
             val ar = song?.optJSONArray("artists") ?: song?.optJSONArray("ar")
-            ar?.optJSONObject(0)?.optLong("id", 0L)?.takeIf { it > 0L }?.toString()
+            ar?.optJSONObject(0)?.idString("id")?.takeIf { it.isNotEmpty() }
         } catch (_: Exception) {
             null
         }
@@ -384,10 +384,10 @@ class HomeRepository @Inject constructor(
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    val id = o.optLong("id", 0L)
+                    val id = o.idString("id")
                     val name = o.optString("name")
-                    if (id > 0L && name.isNotBlank()) {
-                        add(SimiArtist(id.toString(), name, httpsUrl(o.optString("picUrl"))))
+                    if (id.isNotEmpty() && name.isNotBlank()) {
+                        add(SimiArtist(id, name, httpsUrl(o.optString("picUrl"))))
                     }
                 }
             }

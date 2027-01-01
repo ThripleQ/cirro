@@ -3,6 +3,7 @@ package com.thripleq.cirro.ui.home
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.thripleq.cirro.core.net.ApiPreferences
 import com.thripleq.cirro.core.playback.PlaybackLauncher
 import com.thripleq.cirro.core.repo.HomeRepository
 import com.thripleq.cirro.core.repo.pickStyleTag
@@ -412,6 +413,9 @@ class HomeViewModel @Inject constructor(
     /** 正在跑的那趟取数；新的一趟开始时把它取消，见 [reload]。 */
     private var reloadJob: Job? = null
 
+    /** 上次加载时使用的 API 方案；设置里切换后回首页会强制整页重载。 */
+    private var loadedApiMode: String = ApiPreferences.mode(context)
+
     init {
         // 首次取数由 init 自己发起，所以先把门关上 —— 页面组合时那次 onEnterVisible()
         // 会被冷却吃掉，不会跟着补一枪重复请求。
@@ -430,6 +434,16 @@ class HomeViewModel @Inject constructor(
      * 见 [RefreshGate] 的类注释。
      */
     fun onEnterVisible() {
+        val mode = ApiPreferences.mode(context)
+        if (mode != loadedApiMode) {
+            // API 方案切换：旧内容与旧登录态作废，不能拿上一套方案的数据兜底。
+            loadedApiMode = mode
+            lastContent = null
+            enterGate.reset()
+            enterGate.mark()
+            reload(quiet = false)
+            return
+        }
         if (!enterGate.allow()) return
         enterGate.mark()
         reload(quiet = true)
@@ -642,7 +656,10 @@ class HomeViewModel @Inject constructor(
                 ready.scene.isNullOrEmpty()
             // 判 Error 的判据是「首屏且全空」：页面上已经有旧内容时（刷新），
             // 没有理由因为这一趟全拉空就清掉它去显示错误页。
-            if (allEmpty && !hasContent) {
+            // 开放平台方案未登录时业务接口全部返回 301，首页本来就是空的 ——
+            // 这时要落到 Ready(loggedIn=false) 显示登录引导（去设置扫码），而不是错误页。
+            val openApiLoggedOut = ApiPreferences.isOpenApi(context) && !ready.loggedIn
+            if (allEmpty && !hasContent && !openApiLoggedOut) {
                 _uiState.value = HomeUiState.Error
                 // 取数彻底失败也要放行：那时该给用户看的是**错误页**，而不是把错误页
                 // 藏在开屏的红背后（开屏自己有超时兜底，但能早放就早放）。

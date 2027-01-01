@@ -27,22 +27,23 @@ private fun JSONObject.strOrEmpty(key: String): String =
  * 榜单 id 就是歌单 id，两者共用此解析；曲目用共享的 [parseTracks]。
  */
 fun parsePlaylistObject(obj: JSONObject): TrackCollection {
-    val id = obj.optLong("id", 0L)
-    val creator = obj.optJSONObject("creator")?.strOrEmpty("nickname") ?: ""
+    val id = obj.idString("id")
+    val creator = obj.optJSONObject("creator")?.strOrEmpty("nickname")
+        ?: obj.strOrEmpty("creatorNickName")
     return TrackCollection(
-        id = id.toString(),
+        id = id,
         name = obj.strOrEmpty("name"),
         coverUrl = httpsUrl(obj.strOrEmpty("coverImgUrl")),
-        playCount = obj.optLong("playCount", 0L),
-        subscribedCount = obj.optLong("subscribedCount", 0L),
-        trackCount = obj.optLong("trackCount", 0L),
+        playCount = obj.looseLong("playCount", 0L),
+        subscribedCount = obj.looseLong("subscribedCount", 0L),
+        trackCount = obj.looseLong("trackCount", 0L),
         updateFrequency = obj.strOrEmpty("updateFrequency"),
-        description = obj.strOrEmpty("description"),
+        description = obj.strOrEmpty("description").ifBlank { obj.strOrEmpty("describe") },
         creator = creator,
         tracks = parseTracks(obj.optJSONArray("tracks")),
         // 收藏按钮的初始态。未登录时该字段为 false —— 与"没收藏"同形，
         // 点了会拿到服务端的 301 文案，可接受（比停在加载态强）。
-        subscribed = obj.optBoolean("subscribed", false),
+        subscribed = obj.optBoolean("subscribed", obj.optBoolean("subed", false)),
         fingerprint = playlistFingerprint(obj),
     )
 }
@@ -64,11 +65,12 @@ fun parsePlaylistObject(obj: JSONObject): TrackCollection {
  */
 fun playlistFingerprint(obj: JSONObject): String {
     val arr = obj.optJSONArray("trackIds") ?: return ""
-    val sb = StringBuilder(arr.length() * 12)
+    val sb = StringBuilder(arr.length() * 32)
     for (i in 0 until arr.length()) {
-        // 线上形态是对象 {id,v,at,alg,uid}；宽容一点，裸数字也认。
-        val id = arr.optJSONObject(i)?.optLong("id", 0L) ?: (arr.opt(i) as? Number)?.toLong() ?: 0L
-        if (i > 0) sb.append(',')
+        // 经典形态是对象 {id,v,at,alg,uid}；OpenAPI 桥接层也输出 {id: "<密文>"}。
+        val id = arr.optJSONObject(i)?.idString("id") ?: arr.idString(i)
+        if (id.isEmpty()) continue
+        if (sb.isNotEmpty()) sb.append(',')
         sb.append(id)
     }
     return md5Hex(sb.toString())
@@ -95,7 +97,7 @@ fun parseAlbumObject(root: JSONObject): TrackCollection {
     val al = first?.optJSONObject("al")
     val ar = first?.optJSONArray("ar")?.optJSONObject(0)
     return TrackCollection(
-        id = al?.optLong("id", 0L)?.toString() ?: "",
+        id = al?.idString("id") ?: "",
         name = al?.optString("name") ?: "",
         coverUrl = httpsUrl(al?.optString("picUrl")),
         playCount = 0L,

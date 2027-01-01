@@ -25,8 +25,8 @@ suspend fun completePlaylistTracks(
     val idsArr = playlist.optJSONArray("trackIds") ?: return preview
     val ids = buildList {
         for (i in 0 until idsArr.length()) {
-            val id = idsArr.optJSONObject(i)?.optLong("id", 0L) ?: 0L
-            if (id > 0) add(id.toString())
+            val id = idsArr.optJSONObject(i)?.idString("id") ?: idsArr.idString(i)
+            if (id.isNotEmpty()) add(id)
         }
     }
     if (ids.size <= preview.size) return preview
