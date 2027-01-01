@@ -130,9 +130,8 @@ class PlaybackLauncher @Inject constructor() {
             // 本单的播放顺序完全由传入的排列决定。
             player.setShuffleOrder(DefaultShuffleOrder(shuffleOrder, System.nanoTime()))
         }
-        // 换队列后按新的当前曲重算试听身份。onMediaItemTransition 在 setMediaItems 时的触发
-        // 走的是 Media3 的 PLAYLIST_CHANGED 分支，这里不赌那条语义 —— 它是**上一首试听留下的
-        // `pauseAtEndOfMediaItems` 是否会误作用到这一首**的唯一闸门（见 PlayerHolder.refreshTrial）。
+        // 换队列后按新的当前曲重算试听身份，避免上一首的「试听」身份挂到新曲上
+        // （见 PlayerHolder.refreshTrial）。
         PlayerHolder.refreshTrial(player)
         player.prepare()
         player.play()
@@ -169,7 +168,13 @@ internal fun trackMediaItem(track: Track): MediaItem {
                 .setTitle(track.name)
                 .setArtist(track.artist)
                 .setArtworkUri(track.artworkUrl?.let { Uri.parse(it) })
-                .setExtras(Bundle().apply { putInt(MEDIA_EXTRA_FEE, track.fee) })
+                .setExtras(
+                    Bundle().apply {
+                        putInt(MEDIA_EXTRA_FEE, track.fee)
+                        putString(MEDIA_EXTRA_ALBUM_ID, track.albumId)
+                        putBoolean(MEDIA_EXTRA_OWNED, track.owned)
+                    },
+                )
                 .apply { if (track.durationMs > 0L) setDurationMs(track.durationMs) }
                 .build(),
         )
@@ -185,3 +190,7 @@ internal fun trackMediaItem(track: Track): MediaItem {
 
 /** MediaItem 元数据里携带的 `Track.fee`（判据口径见 `payTagsOf`）。 */
 internal const val MEDIA_EXTRA_FEE = "cirro.track.fee"
+
+/** MediaItem 额外携带的专辑 id / 列表已购标记，供播放页判断用户是否已有权听整曲。 */
+internal const val MEDIA_EXTRA_ALBUM_ID = "cirro.track.albumId"
+internal const val MEDIA_EXTRA_OWNED = "cirro.track.owned"

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.thripleq.cirro.core.net.ApiPreferences
 import com.thripleq.cirro.core.net.OpenApiBridge
 import com.thripleq.cirro.core.net.OpenApiClient
+import com.thripleq.cirro.core.playback.PlaybackUrls
 import com.thripleq.cirro.core.playback.RoamingController
 import com.thripleq.cirro.core.repo.AuthRepository
 import com.thripleq.cirro.core.repo.LibraryStateStore
@@ -61,8 +62,24 @@ class ProfileViewModel @Inject constructor(
     private val openApi: OpenApiClient,
     private val openApiBridge: OpenApiBridge,
     private val roaming: RoamingController,
+    private val playbackUrls: PlaybackUrls,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
+
+    /** 上一次已知的有效 VIP 状态；变化时清掉 URL 缓存，避免把旧的非会员试听结果继续当准。 */
+    private var knownVip: Boolean? = null
+
+    private fun showLoggedIn(data: ProfileData) {
+        val vip = data.account.vipType > 0L
+        if (knownVip != null && knownVip != vip) playbackUrls.clearCache()
+        knownVip = vip
+        _uiState.value = ProfileUiState.LoggedIn(data)
+    }
+
+    private fun showLoggedOut() {
+        knownVip = null
+        _uiState.value = ProfileUiState.LoggedOut
+    }
 
     private val _openApiLogin = MutableStateFlow(OpenApiLoginUiState())
     val openApiLogin: StateFlow<OpenApiLoginUiState> = _openApiLogin.asStateFlow()
@@ -99,7 +116,7 @@ class ProfileViewModel @Inject constructor(
         // VM 提升到 Activity 作用域（Profile 页与 WebLogin 页共用），跨 tab 常驻；
         // 若 repo 里有上次数据直接展示，不闪加载动画；随后后台静默刷新。
         val cached = repository.cachedProfile
-        if (cached != null) _uiState.value = ProfileUiState.LoggedIn(cached)
+        if (cached != null) showLoggedIn(cached)
         // 首次刷新由 init 自己发起，先把门关上 —— 页面组合时那次 onEnterVisible()
         // 会被冷却吃掉，不会跟着补一枪重复请求。
         enterGate.mark()
@@ -144,7 +161,7 @@ class ProfileViewModel @Inject constructor(
             if (account == null) {
                 // 静默刷新时网络抖动也会让 account() 返回 null（它把 err!=0 也当未登录）。
                 // 页面上已经是一份登录态数据，不该被一次抖动掀成「未登录」。
-                if (!quiet) _uiState.value = ProfileUiState.LoggedOut
+                if (!quiet) showLoggedOut()
                 return@launch
             }
             // 已购镜像（曲目徽标用的）与页面数据**并行**取：它服务于所有列表、不只是本页，
@@ -153,7 +170,7 @@ class ProfileViewModel @Inject constructor(
             val data = repository.loadProfile(account)
             _busy.value = false
             if (data != null) {
-                _uiState.value = ProfileUiState.LoggedIn(data)
+                showLoggedIn(data)
             } else if (!quiet && _uiState.value !is ProfileUiState.LoggedIn) {
                 _uiState.value = ProfileUiState.Error("加载失败")
             }
@@ -165,6 +182,7 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             _busy.value = true
             roaming.clear()                // 换账号/重新登录：结束上一账号的漫游并清掉记录
+            playbackUrls.clearCache()
             repository.invalidateAccount() // 登录态变了，丢弃账号短缓存与集合副本
             library.invalidate()           // 收藏镜像整份作废，避免下个账号看到上个人的红心
             enterGate.reset()              // 换账号后的第一次可见必须真刷一次
@@ -173,13 +191,13 @@ class ProfileViewModel @Inject constructor(
             _busy.value = false
             if (account == null) {
                 onDone(false, "登录态无效，请重试")
-                _uiState.value = ProfileUiState.LoggedOut
+                showLoggedOut()
             } else {
                 onDone(true, "")
                 // 登录态变化，强制刷新并更新缓存。
                 library.ensureOwnedLoaded(account.uid)
                 val data = repository.loadProfile(account)
-                if (data != null) _uiState.value = ProfileUiState.LoggedIn(data)
+                if (data != null) showLoggedIn(data)
             }
         }
     }
@@ -201,13 +219,14 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             _busy.value = true
             roaming.clear()
+            playbackUrls.clearCache()
             auth.clearCookies()
             openApiBridge.clearCaches()
             repository.invalidateAccount()
             library.invalidate()
             enterGate.reset()
             _busy.value = false
-            _uiState.value = ProfileUiState.LoggedOut
+            showLoggedOut()
         }
     }
 
@@ -218,6 +237,7 @@ class ProfileViewModel @Inject constructor(
         qrLoginJob?.cancel()
         _openApiLogin.value = OpenApiLoginUiState()
         roaming.clear()
+        playbackUrls.clearCache()
         openApiBridge.clearCaches()
         viewModelScope.launch {
             _busy.value = true
@@ -334,6 +354,7 @@ class ProfileViewModel @Inject constructor(
     private suspend fun completeOpenApiLogin(): Boolean {
         _busy.value = true
         roaming.clear()
+        playbackUrls.clearCache()
         openApiBridge.clearCaches()
         repository.invalidateAccount()
         library.invalidate()
@@ -341,14 +362,14 @@ class ProfileViewModel @Inject constructor(
         val account = repository.account()
         if (account == null) {
             _busy.value = false
-            _uiState.value = ProfileUiState.LoggedOut
+            showLoggedOut()
             return false
         }
         library.ensureOwnedLoaded(account.uid)
         val data = repository.loadProfile(account)
         _busy.value = false
         if (data == null) return false
-        _uiState.value = ProfileUiState.LoggedIn(data)
+        showLoggedIn(data)
         return true
     }
 

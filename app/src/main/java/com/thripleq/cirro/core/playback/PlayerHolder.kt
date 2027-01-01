@@ -333,11 +333,11 @@ object PlayerHolder {
 
     // ── 试听片段（VIP 歌非会员只给 30 秒，见 TrialClip）──────────────────────────
 
-    /** 当前曲目是否为试听片段；不是（或尚未解析出来）返回 null。UI 与收尾逻辑都读它。 */
+    /** 当前曲目是否为试听片段；不是（或尚未解析出来）返回 null。UI 与上报判断都读它。 */
     fun currentTrial(): TrialClip? = currentTrial
 
     /**
-     * 登记当前曲目的试听身份并据此决定收尾方式。
+     * 登记当前曲目的试听身份（用于 UI「试听」标与是否上报播放记录）。
      *
      * ## 三条登记来源，缺一不可
      *
@@ -348,17 +348,10 @@ object PlayerHolder {
      * 3. **补解析**（[learnTrial]）。前两条都盖不住**字节缓存命中**：缓存位于解析器的
      *    上游（见 `PlayerHolder.build`），命中时 ExoPlayer 根本不解析 URL，进程重启后
      *    URL 缓存也是空的 —— 一首缓存过的试听曲会以「不知道」的身份播放：没有「试听」
-     *    标、播到片段末尾还会自动跳下一首。2026-10-24 真机复现（Lovesong，fee=1，
+     *    标，播放记录也可能被误当整曲上报。2026-10-24 真机复现（Lovesong，fee=1，
      *    缓存命中，0:29 的片段却没有试听标）。所以身份未知时主动解析一次。
      *
-     * ## 为什么必须显式复位
-     *
-     * [Player.pauseAtEndOfMediaItems] 作用于**每一首**（不是「设置过的某一首」）：上一首
-     * 试听留下的 true 若不复位，下一首正常歌也会在末尾停住、不再连播。所以这里对每一首
-     * 都重算一次：是试听 → true，否则 → false。
-     *
-     * 参数取 [ExoPlayer] 而不是 [Player]：`pauseAtEndOfMediaItems` 是 `ExoPlayer` 自己的
-     * 属性（不在 `Player` 接口上），而全 app 的这个实例本来就是 ExoPlayer。
+     * 试听片段播到末尾后**继续播放列表下一首**（不暂停、不叫停）；身份只决定标签与上报口径。
      */
     fun refreshTrial(player: ExoPlayer, learn: Boolean = true) {
         val id = player.currentMediaItem?.mediaId
@@ -387,18 +380,12 @@ object PlayerHolder {
         }
     }
 
-    /**
-     * 登记（或清除）当前曲目的试听身份。[trial] 为 null 表示「按整曲播」。
-     *
-     * 状态只落在两个地方，都是播放器自己的：本对象的 [currentTrial]（给 UI 与
-     * [togglePlay] 读）与 [ExoPlayer.pauseAtEndOfMediaItems]（给播放器读）。
-     */
+    /** 登记（或清除）当前曲目的试听身份。[trial] 为 null 表示「按整曲播」。 */
     private fun ExoPlayer.applyTrial(trial: TrialClip?) {
         currentTrial = trial
-        // 片段末尾停住，而不是自动跳下一首 —— 官方客户端就是这个语义（用户 2026-10-11 选定）。
-        // 队列整单入队本来是「连播交给 ExoPlayer」的，这里是**唯一**刻意打断连播的地方，
-        // 所以条件必须窄到「确实是官方给的试听片段」。
-        pauseAtEndOfMediaItems = trial != null
+        // 试听播完继续列表下一首（用户 2027-01-01 新要求）：不设置 pauseAtEndOfMediaItems，
+        // 让 ExoPlayer 自然过渡；片段本身只有 30 秒，播完即切走。
+        pauseAtEndOfMediaItems = false
     }
 
     /**
@@ -416,23 +403,6 @@ object PlayerHolder {
         val p = player ?: return
         if (p.currentMediaItem?.mediaId != id) return
         p.applyTrial(playable.trial)
-    }
-
-    /**
-     * 播放头是否停在试听片段的末尾。
-     *
-     * 一个判据两处用：**UI 的「试听已结束」提示**与 [togglePlay] 的「重播片段」。两者必须是
-     * 同一条 —— 分开写迟早会出现「界面说结束了、但点播放毫无反应」这种组合。
-     *
-     * 容差取 400ms：比 UI 的 250ms 轮询粗一档，避免把「刚起播」误判成「已到末尾」。
-     * 只认 `pauseAtEndOfMediaItems` 停下后的 `STATE_READY`：缓冲中的 `isPlaying == false`
-     * 不是「结束」，靠 state 把它们分开。
-     */
-    fun isTrialEnded(player: Player): Boolean {
-        if (currentTrial == null) return false
-        if (player.playbackState != Player.STATE_READY) return false
-        val duration = player.duration
-        return duration > 0L && player.currentPosition >= duration - TRIAL_END_EPS_MS
     }
 
     /** 切歌/入队时重算试听身份（见 [refreshTrial]）。 */
@@ -653,10 +623,6 @@ object PlayerHolder {
         // 恢复态点播放时补认领试听身份：冷启动的 URL 缓存是空的，若这首的字节已缓存，
         // ExoPlayer 不会解析 URL，切歌回调也未必来（见 [learnTrial]）。
         if (player is ExoPlayer) refreshTrial(player)
-        // 试听片段播完时播放器停在片段末尾（见 [applyTrial]）。此刻若直接 play()，播放头已经在
-        // 末尾、会立刻再次停下 —— 用户读到的是「播放键坏了」。显式回到片段开头重播：
-        // 试听语境下这是最不容易误会的处理（想跳到下一首，用户有 ⏭ 那颗按钮）。
-        if (isTrialEnded(player)) player.seekTo(player.currentMediaItemIndex, 0L)
         player.play()
     }
 
@@ -775,9 +741,6 @@ object PlayerHolder {
 
     // 播放中进度落盘间隔：只靠事件落盘的话，进程被杀时进度最多回退到上次事件那一刻。
     private const val POSITION_SAVE_INTERVAL_MS = 5_000L
-
-    // 「播放头已在试听片段末尾」的容差：比 UI 的 250ms 轮询粗一档。
-    private const val TRIAL_END_EPS_MS = 400L
 
     // 上报判据的上限：再长的歌听到 4 分钟也算一次（曲长一半更小时取一半）。
     private const val MAX_SCROBBLE_MS = 240_000L

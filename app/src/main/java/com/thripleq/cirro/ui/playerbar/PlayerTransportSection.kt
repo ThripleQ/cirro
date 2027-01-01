@@ -127,33 +127,6 @@ internal fun PlayerTransportSection(
                 durationMs = state.durationMs,
             )
 
-            // 试听片段播完的提示（承接「片段末尾停住」的收尾）。
-            //
-            // 三件事都刻意的：
-            // ① **只在全屏档长出来**（高与透明随 sc）—— 卡片档那套版式是逐像素调过的，多一行
-            //    就整体错位；高度 lerp 到 0 则完全不参与布局。
-            // ② 插在进度行**下方**：进度行上方是弹性空白（封面档的 weight Spacer / 歌词档
-            //    的歌词区），会吸收这点新高度，所以底部三键与功能胶囊**不会**被顶下去。
-            // ③ 文案用 tertiary（与「试听」标同色）而不是报错色：它不是错误，是权益边界。
-            if (state.trialEnded) {
-                Spacer(Modifier.height(lerp(0.dp, 8.dp, sc)))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(lerp(0.dp, 18.dp, sc))
-                        .clipToBounds()
-                        .graphicsLayer { alpha = sc },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "试听已结束 · 开通 VIP 可听完整版",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        maxLines = 1,
-                    )
-                }
-            }
-
             Spacer(Modifier.height(bottomCtlGap))
 
             // 控制行，版式照网易云（2026-10-30 用户给的截图）：最左是**播放顺序**一枚键

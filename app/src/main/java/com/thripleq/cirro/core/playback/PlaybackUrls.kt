@@ -83,6 +83,16 @@ class PlaybackUrls @Inject constructor(
     }
 
     /**
+     * 账号/会员/API 方案变化时整份清掉（登录、登出、换账号、切 OpenAPI）。
+     * 否则未登录/非会员时缓存的试听 URL 会在 6 小时内继续生效，用户买了会员或买了歌
+     * 仍拿到旧的 30 秒片段与「试听」判定。
+     */
+    fun clearCache() {
+        urlCache.clear()
+    }
+
+
+    /**
      * 该曲**已知**的试听信息；缓存里没有就返回 null，**绝不发请求**。
      *
      * 调用方是 [PlayerHolder] 的 `onMediaItemTransition`（主线程）——切歌那一刻要立刻决定

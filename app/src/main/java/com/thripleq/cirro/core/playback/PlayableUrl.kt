@@ -25,8 +25,8 @@ import org.json.JSONObject
  * ## 服务端给的字节流本身就是片段
  *
  * 实测 0.48MB ÷ 128kbps ≈ 30s，与 `end - start` 吻合 —— 也就是说 `url` 指向的文件
- * **已经**是那 30 秒，不需要（也不应该）在客户端再裁一刀。播放器侧因此只做一件事：
- * 在片段末尾停住（见 [PlayerHolder]），而不是按 [durationMs] 去裁剪。
+ * **已经**是那 30 秒，不需要（也不应该）在客户端再裁一刀。播放器按片段的真实时长播放，
+ * 播完自然过渡到列表下一首（见 [PlayerHolder]），不按 [durationMs] 去裁剪。
  * 若哪天实测发现服务端开始给整曲，那时才需要 `MediaItem.ClippingConfiguration` ——
  * 注意那是 **MediaItem** 上的字段，改不了 [androidx.media3.datasource.DataSpec]。
  */

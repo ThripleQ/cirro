@@ -76,6 +76,7 @@ internal object PlaybackStateStore {
                         put("art", t.artworkUrl ?: JSONObject.NULL)
                         put("dur", t.durationMs)
                         put("album", t.albumName)
+                        put("alId", t.albumId)
                         put("fee", t.fee)
                         put("orig", t.originalId)
                         put("owned", t.owned)
@@ -128,6 +129,8 @@ internal object PlaybackStateStore {
                                 .takeIf { it.isNotBlank() && it != "null" },
                             durationMs = o.optLong("dur"),
                             albumName = o.optString("album"),
+                            albumId = o.optString("alId")
+                                .takeIf { it.isNotBlank() && it != "null" }.orEmpty(),
                             // 旧快照没有这一项 → 0（不标 VIP），等下次从列表重排队列时补上。
                             fee = o.optInt("fee"),
                             // 旧快照没有 orig → 空串；下次从列表重排队列时补上。

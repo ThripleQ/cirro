@@ -27,7 +27,9 @@ import androidx.media3.common.Player
 import com.thripleq.cirro.Home
 import com.thripleq.cirro.Profile
 import com.thripleq.cirro.Search
+import com.thripleq.cirro.core.playback.MEDIA_EXTRA_ALBUM_ID
 import com.thripleq.cirro.core.playback.MEDIA_EXTRA_FEE
+import com.thripleq.cirro.core.playback.MEDIA_EXTRA_OWNED
 import com.thripleq.cirro.core.playback.PlayerHolder
 import com.thripleq.cirro.core.playback.TrialClip
 import kotlinx.coroutines.delay
@@ -65,19 +67,30 @@ data class PlayerUiState(
     val errorText: String? = null,
     /** 当前曲是试听片段（非会员播 VIP 歌）时的区间；不是试听则 null。 */
     val trial: TrialClip? = null,
-    /** 试听片段已播完并停在末尾（不是「正在播」也不是「缓冲中」）。 */
-    val trialEnded: Boolean = false,
     /**
      * 当前曲是 VIP 歌（`fee == 1`）。与 [trial] **并存**：试听是「你现在只能听 30 秒」
      * 的临时状态，VIP 是这首歌的静态属性 —— 两件事都要说，别用一枚标替换另一枚。
      * 值从 MediaItem 元数据 extras 取（见 `trackMediaItem`）。
      */
     val vip: Boolean = false,
+    /** 当前曲的付费档位（`Track.fee`），与 [vip] 一起用于判断用户是否已有权听整曲。 */
+    val fee: Int = 0,
+    /** 当前曲所属专辑 id（用于查已购专辑）。 */
+    val albumId: String = "",
+    /** 入队时曲目自带的已购标记。 */
+    val ownedInTrack: Boolean = false,
 )
 
 /** MediaItem 元数据是否带 VIP 档位（判据口径同 `payTagsOf`：只看 `fee == 1`）。 */
-private fun MediaMetadata.isVip(): Boolean =
-    extras?.getInt(MEDIA_EXTRA_FEE, 0) == 1
+private fun MediaMetadata.isVip(): Boolean = feeOf() == 1
+
+private fun MediaMetadata.feeOf(): Int = extras?.getInt(MEDIA_EXTRA_FEE, 0) ?: 0
+
+private fun MediaMetadata.albumIdOf(): String =
+    extras?.getString(MEDIA_EXTRA_ALBUM_ID).orEmpty()
+
+private fun MediaMetadata.ownedOf(): Boolean =
+    extras?.getBoolean(MEDIA_EXTRA_OWNED, false) ?: false
 
 /**
  * 当前曲是否 VIP —— **两条来源取或**：MediaItem 里的 `fee`，或者「正在放试听片段」。
@@ -133,6 +146,9 @@ fun rememberPlayerState(
                     // MediaItem 的静态属性，媒体源自带的元数据没有义务把它带回回调。
                     // VIP 另有一条来源（试听身份），见 [vipOf]。
                     vip = vipOf(player.currentMediaItem, meta.trial),
+                    fee = player.currentMediaItem?.mediaMetadata?.feeOf() ?: 0,
+                    albumId = player.currentMediaItem?.mediaMetadata?.albumIdOf().orEmpty(),
+                    ownedInTrack = player.currentMediaItem?.mediaMetadata?.ownedOf() == true,
                 )
             }
 
@@ -144,14 +160,16 @@ fun rememberPlayerState(
                 // 此刻读到的是 PlayerHolder 刚在 transition 里登记好的值（它的 listener 先注册、
                 // 先执行），所以这里是权威的、不是抢跑。
                 val trial = PlayerHolder.currentTrial()
+                val itemMeta = mediaItem?.mediaMetadata
                 meta = meta.copy(
                     trackId = mediaItem?.mediaId,
                     trial = trial,
-                    // 新曲刚起播，必然不在片段末尾；trialEnded 交给轮询与 isTrialEnded 判。
-                    trialEnded = false,
                     // VIP 与试听并存：切歌时两枚标一起换，不留下上一首的任何一枚。
                     // vip 由 [vipOf] 算：媒体项里的 fee **或**试听身份（后者见该函数说明）。
                     vip = vipOf(mediaItem, trial),
+                    fee = itemMeta?.feeOf() ?: 0,
+                    albumId = itemMeta?.albumIdOf().orEmpty(),
+                    ownedInTrack = itemMeta?.ownedOf() == true,
                 )
             }
 
@@ -198,33 +216,31 @@ fun rememberPlayerState(
             shuffleEnabled = player.shuffleModeEnabled,
             repeatMode = player.repeatMode,
             trial = PlayerHolder.currentTrial(),
-            trialEnded = PlayerHolder.isTrialEnded(player),
             vip = vipOf(player.currentMediaItem, PlayerHolder.currentTrial()),
+            fee = player.currentMediaItem?.mediaMetadata?.feeOf() ?: 0,
+            albumId = player.currentMediaItem?.mediaMetadata?.albumIdOf().orEmpty(),
+            ownedInTrack = player.currentMediaItem?.mediaMetadata?.ownedOf() == true,
         )
         try {
             while (true) {
                 // hasTrack / duration / 试听状态由 listener 与这里共同维护；只在真实变化时写 meta。
                 //
-                // 试听这两项**必须在这里轮询**：它们的变化（解析回来、片段播完停下）都不伴随
-                // 上面那些事件 —— 片段末尾停住时没有 onMediaItemTransition（正是我们想要的
-                // 不切歌），isPlaying 变 false 也只是普通暂停事件，单看它分不出「暂停」与
-                // 「试听播完」。所以判据统一走 PlayerHolder.isTrialEnded。
+                // 试听身份**必须在这里轮询**：它的变化（解析回来 / 补解析成功）不伴随
+                // 上面那些事件，只能靠轮询把新身份写进 UI。
                 val hasTrack = player.currentMediaItem != null
                 val duration = effectiveDurationMs()
                 val trial = PlayerHolder.currentTrial()
-                val trialEnded = PlayerHolder.isTrialEnded(player)
                 // 试听身份是轮询才学到的（解析回来 / 补解析成功），而 VIP 现在也要看它 ——
                 // 不在这里一起算，一首 fee 缺失的 VIP 歌会「试听标都出来了、VIP 标还不出来」，
                 // 只能等下一次切歌。所以把 vip 也放进判重条件：认出错的值就地纠正。
                 val vip = vipOf(player.currentMediaItem, trial)
                 if (meta.hasTrack != hasTrack || meta.durationMs != duration ||
-                    meta.trial != trial || meta.trialEnded != trialEnded || meta.vip != vip
+                    meta.trial != trial || meta.vip != vip
                 ) {
                     meta = meta.copy(
                         hasTrack = hasTrack,
                         durationMs = duration,
                         trial = trial,
-                        trialEnded = trialEnded,
                         vip = vip,
                     )
                 }
