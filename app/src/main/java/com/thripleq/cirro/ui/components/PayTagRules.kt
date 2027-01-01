@@ -8,11 +8,12 @@ package com.thripleq.cirro.ui.components
  * 一批（每条都是探针实测换来的），所以把它挪到这份**零依赖**的纯 Kotlin 文件里，
  * 绘制留在原处。
  *
- * 三态，**颜色**是唯一的区别所在（框、字号、描边完全一致）：
+ * 颜色是唯一的区别所在（框、字号、描边完全一致）：
  *
  * | 标记 | 颜色 | 含义 | 出现时机 |
  * |---|---|---|---|
- * | [VIP] | 灰（跟随副标题） | 需会员才能听 | `fee == 1` |
+ * | [VIP] | 红 | 需会员才能听 | `fee == 1` 且当前账号没有有效 VIP |
+ * | [VIP_ACTIVE] | 蓝 | 已有 VIP、能听 | `fee == 1` 且当前账号有有效 VIP |
  * | [PAY] / [PayTag.PAY] | 红 | **需要购买，还没买** | `fee == 4` 且未购 |
  * | [PAY] / [PayTag.PAID] | 蓝 | **已经购买** | 已购（单曲或数字专辑） |
  *
@@ -34,9 +35,13 @@ package com.thripleq.cirro.ui.components
  */
 enum class PayTag(val label: String) {
     VIP("VIP"),
+    VIP_ACTIVE("VIP"),
     PAY("PAY"),
     PAID("PAY"),
 }
+
+/** VIP 徽标：没有有效会员标红（需开通才能听），有有效会员标蓝（现在就能听）。 */
+fun vipTagOf(hasVip: Boolean): PayTag = if (hasVip) PayTag.VIP_ACTIVE else PayTag.VIP
 
 /**
  * `fee` + 「买了没」→ 徽标序列（空的、一枚、或 VIP+PAY 两枚）。
@@ -58,8 +63,11 @@ enum class PayTag(val label: String) {
  * 颜色、不影响「标不标」，所以**没载入完时退化成全红**，而不是让徽标整体消失
  * （那会显得列表被改坏了）。
  */
-fun payTagsOf(fee: Int, owned: Boolean): List<PayTag> = when (fee) {
+fun payTagsOf(fee: Int, owned: Boolean, hasVip: Boolean = false): List<PayTag> = when (fee) {
     4 -> if (owned) listOf(PayTag.PAID) else listOf(PayTag.PAY)
-    1 -> if (owned) listOf(PayTag.VIP, PayTag.PAID) else listOf(PayTag.VIP)
+    1 -> {
+        val vip = vipTagOf(hasVip)
+        if (owned) listOf(vip, PayTag.PAID) else listOf(vip)
+    }
     else -> emptyList()
 }

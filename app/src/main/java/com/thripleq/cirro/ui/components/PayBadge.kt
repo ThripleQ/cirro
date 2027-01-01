@@ -19,16 +19,15 @@ import com.thripleq.cirro.ui.theme.CirroShape
 /**
  * 徽标墨色。
  *
- * VIP 走 [MaterialTheme.colorScheme]，红/蓝**按主题底色的明暗各取一档**：这两个颜色要
+ * VIP / PAY 的「需要」用红、「已拥有/能听」用蓝，红/蓝**按主题底色的明暗各取一档**：这两个颜色要
  * 在一行小字里被一眼分辨出来，就得让它们与所在底色保持足够对比 —— 一个色值包打两种
  * 主题是做不到的（挑中间亮度则明底偏淡、暗底偏闷，两头都吃亏）。判据取 `surface` 的
  * 亮度而不是 `isSystemInDarkTheme()`：主题是可以被覆盖的，而**能不能看清只取决于底色**。
  */
 @Composable
 private fun payBadgeColor(tag: PayTag): Color = when (tag) {
-    PayTag.VIP -> MaterialTheme.colorScheme.onSurfaceVariant
-    PayTag.PAY -> if (onDarkSurface()) CirroPay.PayDark else CirroPay.PayLight
-    PayTag.PAID -> if (onDarkSurface()) CirroPay.OwnedDark else CirroPay.OwnedLight
+    PayTag.VIP, PayTag.PAY -> if (onDarkSurface()) CirroPay.PayDark else CirroPay.PayLight
+    PayTag.VIP_ACTIVE, PayTag.PAID -> if (onDarkSurface()) CirroPay.OwnedDark else CirroPay.OwnedLight
 }
 
 @Composable

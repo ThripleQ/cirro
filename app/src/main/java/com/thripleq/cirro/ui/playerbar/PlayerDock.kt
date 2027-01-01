@@ -90,8 +90,8 @@ import coil.request.ImageRequest
 import com.thripleq.cirro.Profile
 import com.thripleq.cirro.core.playback.PlayerHolder
 import com.thripleq.cirro.ui.components.CirroPayBadge
+import com.thripleq.cirro.ui.components.rememberVipPayTag
 import com.thripleq.cirro.ui.components.CirroTrialBadge
-import com.thripleq.cirro.ui.components.PayTag
 import com.thripleq.cirro.ui.components.ShimmerImagePlaceholder
 import com.thripleq.cirro.ui.components.coverSizedUrl
 import com.thripleq.cirro.ui.components.swallowPointerInput
@@ -561,7 +561,7 @@ internal fun PlayerBarContent(
                 // VIP 与「试听」**并存**：前者是歌的静态属性，后者是此刻只能听 30 秒，
                 // 少了哪一枚都丢信息；VIP 排在前面，与列表行一致。
                 if (playerState.vip) {
-                    CirroPayBadge(PayTag.VIP)
+                    CirroPayBadge(rememberVipPayTag())
                     Spacer(Modifier.width(2.dp))
                 }
                 if (playerState.trial != null) {

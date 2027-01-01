@@ -31,6 +31,17 @@ class PayTagRulesTest {
             .containsExactly(PayTag.VIP, PayTag.PAID).inOrder()
     }
 
+    /** 有有效 VIP 时 VIP 徽标变蓝（能听）；标红仍是「需会员才能听」。 */
+    @Test
+    fun fee1_withActiveVip_isBlueVip() {
+        assertThat(payTagsOf(fee = 1, owned = false, hasVip = true))
+            .containsExactly(PayTag.VIP_ACTIVE).inOrder()
+        assertThat(payTagsOf(fee = 1, owned = true, hasVip = true))
+            .containsExactly(PayTag.VIP_ACTIVE, PayTag.PAID).inOrder()
+        assertThat(vipTagOf(hasVip = true)).isEqualTo(PayTag.VIP_ACTIVE)
+        assertThat(vipTagOf(hasVip = false)).isEqualTo(PayTag.VIP)
+    }
+
     @Test
     fun fee4NotOwned_isRedPay() {
         assertThat(payTagsOf(fee = 4, owned = false)).containsExactly(PayTag.PAY).inOrder()
@@ -71,5 +82,6 @@ class PayTagRulesTest {
         assertThat(PayTag.PAY.label).isEqualTo("PAY")
         assertThat(PayTag.PAID.label).isEqualTo("PAY")
         assertThat(PayTag.VIP.label).isEqualTo("VIP")
+        assertThat(PayTag.VIP_ACTIVE.label).isEqualTo("VIP")
     }
 }

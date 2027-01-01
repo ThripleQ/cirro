@@ -24,6 +24,8 @@ import com.thripleq.cirro.core.model.Track
 data class OwnedTracks(
     val songs: Set<String> = emptySet(),
     val albums: Set<String> = emptySet(),
+    /** 当前账号是否有有效 VIP（`vipType > 0`）；VIP 徽标据此从红变蓝。 */
+    val hasVip: Boolean = false,
 ) {
     fun owns(track: Track): Boolean =
         track.owned ||
@@ -31,7 +33,7 @@ data class OwnedTracks(
             (track.albumId.isNotEmpty() && track.albumId in albums)
 
     companion object {
-        /** 未提供（预览、未登录）时的缺省值：什么都没买 —— 徽标退化成全红 PAY。 */
+        /** 未提供（预览、未登录）时的缺省值：什么都没买、没有 VIP —— 徽标退化成全红。 */
         val None = OwnedTracks()
     }
 }
@@ -59,6 +61,10 @@ fun rememberPayTags(track: Track): List<PayTag> {
     // 靠 equals 仍能跳过下层，所以它不是掉帧主因 —— 但名字承诺了就得兑现，且省掉这堆分配。）
     // key 用 `owned` 而不是它的字段：OwnedTracks 是 data class，equals 即结构相等。
     return remember(owned, track.id, track.fee, track.albumId, track.owned) {
-        payTagsOf(track.fee, owned.owns(track))
+        payTagsOf(track.fee, owned.owns(track), owned.hasVip)
     }
 }
+
+/** 播放条 / 播放页的 VIP 徽标：跟随当前账号的有效 VIP 状态（无 VIP 红、有 VIP 蓝）。 */
+@Composable
+fun rememberVipPayTag(): PayTag = vipTagOf(LocalOwnedTracks.current.hasVip)

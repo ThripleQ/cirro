@@ -37,9 +37,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import com.thripleq.cirro.ui.components.CirroPayBadge
+import com.thripleq.cirro.ui.components.rememberVipPayTag
 import com.thripleq.cirro.ui.components.CirroTrialBadge
 import com.thripleq.cirro.ui.components.FadingMarqueeText
-import com.thripleq.cirro.ui.components.PayTag
 import com.thripleq.cirro.ui.theme.Motion
 
 /**
@@ -173,7 +173,7 @@ internal fun PlayerHeading(
                 // VIP 在左、「试听」在右：前者是这首歌的静态属性，后者是此刻的播放状态，
                 // 顺序与列表行一致（VIP 永远第一枚）。两枚**同时出现**时信息才完整。
                 if (state.vip) {
-                    CirroPayBadge(PayTag.VIP)
+                    CirroPayBadge(rememberVipPayTag())
                     Spacer(Modifier.width(2.dp))
                 }
                 if (state.trial != null) {

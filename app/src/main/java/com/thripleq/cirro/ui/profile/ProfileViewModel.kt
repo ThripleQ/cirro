@@ -85,8 +85,12 @@ class ProfileViewModel @Inject constructor(
      * [SharingStarted.Eagerly] 保证这两个 flow 一开始收集就不会因无人订阅而停。
      */
     val owned: StateFlow<OwnedTracks> =
-        combine(library.ownedSongIds, library.ownedAlbumIds) { songs, albums ->
-            OwnedTracks(songs, albums)
+        combine(library.ownedSongIds, library.ownedAlbumIds, uiState) { songs, albums, state ->
+            OwnedTracks(
+                songs,
+                albums,
+                hasVip = (state as? ProfileUiState.LoggedIn)?.data?.account?.vipType?.let { it > 0L } == true,
+            )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, OwnedTracks.None)
 
     init {
