@@ -55,16 +55,16 @@ class PlaybackUrls @Inject constructor(
      * 解析歌曲的音频 URL；解析失败（无版权 / 未登录无权益 / 风控 / 网络）返回 null，
      * 由 ExoPlayer 的加载错误触发 [PlayerHolder] 的"自动跳下一首"。
      */
-    override fun resolve(songId: String): PlayableUrl? {
+    override fun resolve(songId: String, originalId: String): PlayableUrl? {
         val lock = resolveLocks.getOrPut(songId) { Any() }
         try {
-            synchronized(lock) { return resolveLocked(songId) }
+            synchronized(lock) { return resolveLocked(songId, originalId) }
         } finally {
             resolveLocks.remove(songId, lock)
         }
     }
 
-    private fun resolveLocked(songId: String): PlayableUrl? {
+    private fun resolveLocked(songId: String, originalId: String): PlayableUrl? {
         val now = System.currentTimeMillis()
         urlCache[songId]?.let { hit ->
             // 成功结果按 CACHE_TTL_MS 复用；失败（null）只短缓存：网络抖动 / VIP 判定
@@ -72,7 +72,7 @@ class PlaybackUrls @Inject constructor(
             val ttl = if (hit.result != null) CACHE_TTL_MS else FAILURE_TTL_MS
             if (now - hit.at < ttl) return hit.result
         }
-        val result = query(songId)
+        val result = query(songId, originalId)
         urlCache[songId] = Cached(result, now)
         return result
     }
@@ -107,7 +107,7 @@ class PlaybackUrls @Inject constructor(
         return hit.result != null && System.currentTimeMillis() - hit.at < CACHE_TTL_MS
     }
 
-    private fun query(songId: String): PlayableUrl? {
+    private fun query(songId: String, originalId: String): PlayableUrl? {
         // 用户选定的音质档取不到时逐级向下回退（最终兜底 standard），与上游一致。
         //
         // 对 VIP 歌这条回退**实际上不会走满**：实测非会员请求 lossless/exhigh，服务端都直接
@@ -116,7 +116,10 @@ class PlaybackUrls @Inject constructor(
             PlaybackPreferences.quality(context),
         )
         for (quality in order) {
-            val result = parseResult(gateway.callBlocking(NeteaseOp.SONG_URL_V1, songId, quality))
+            // 第三个参数只给 OpenAPI 模式兜底经典播放地址用（数字 originalId）；经典 JNI/OpenAPI 都只读前两个。
+            val result = parseResult(
+                gateway.callBlocking(NeteaseOp.SONG_URL_V1, songId, quality, originalId),
+            )
             if (result != null) return result
         }
         return null
@@ -135,9 +138,21 @@ class PlaybackUrls @Inject constructor(
         /** 队列中每首歌的稳定 URI：`cirro://song/<id>`（不含任何时效性签名）。 */
         fun uriFor(songId: String): String = "$SCHEME://$HOST/$songId"
 
+        /**
+         * 带经典数字 id 的合成 URI：`cirro://song/<OpenAPI id>?orig=<数字 id>`。
+         * 路径仍是 OpenAPI id（解析用）；`orig` 只给经典 Cookie 兜底播放地址时用。
+         * 缓存键则单独用 `uriFor(originalId)`（无 query），保持与旧缓存完全一致。
+         */
+        fun uriFor(songId: String, originalId: String): String =
+            if (originalId.isBlank()) uriFor(songId) else "${uriFor(songId)}?orig=$originalId"
+
         /** 从合成 URI 取回歌曲 id；不是本 scheme 则返回 null。 */
         fun songId(uri: Uri): String? =
             if (uri.scheme == SCHEME && uri.host == HOST) uri.lastPathSegment else null
+
+        /** 从合成 URI 取回经典数字 id（没有则空串）。 */
+        fun originalId(uri: Uri): String =
+            if (uri.scheme == SCHEME && uri.host == HOST) uri.getQueryParameter("orig").orEmpty() else ""
 
         // 音频 URL 有效期数小时，缓存 6h 后重新解析。
         private const val CACHE_TTL_MS = 6 * 60 * 60 * 1000L

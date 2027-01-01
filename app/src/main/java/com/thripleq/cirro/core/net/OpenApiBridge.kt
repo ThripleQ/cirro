@@ -1211,6 +1211,11 @@ class OpenApiBridge @Inject constructor(
             .put("picUrl", picUrl.ifBlank { old?.let { strOf(it, "picUrl") }.orEmpty() })
     }
 
+    /** OpenAPI 密文歌曲 id → 经典数字 originalId（缓存里还没有则返回 null）。 */
+    fun classicIdFor(songId: String): String? = cachedSong(songId)
+        ?.optString("originalId")
+        ?.takeIf { it.isNotBlank() && it != "null" }
+
     private fun cachedSong(id: String): JSONObject? = synchronized(songCache) { songCache[id] }
 
     private fun cacheSong(song: JSONObject) {

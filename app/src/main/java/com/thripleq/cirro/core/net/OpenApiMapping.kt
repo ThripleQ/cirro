@@ -18,8 +18,10 @@ internal fun openApiSongFee(raw: JSONObject): Int {
         else -> null
     }
     if (explicit != null && explicit > 0) return explicit
-    // vipFlag：是否需要 VIP 才能播放/下载；vipPlayFlag 是更细的播放权限。任一为真都按 VIP 档。
-    val vip = raw.optBoolean("vipFlag", false) || raw.optBoolean("vipPlayFlag", false)
+    // vipPlayFlag 比 vipFlag 更细：有 vipPlayFlag 时按播放权限，没有才看 vipFlag。
+    val hasVipPlay = raw.has("vipPlayFlag") && !raw.isNull("vipPlayFlag")
+    val vip = if (hasVipPlay) raw.optBoolean("vipPlayFlag", false)
+    else raw.optBoolean("vipFlag", false)
     val pay = raw.optBoolean("payPlayFlag", false)
     return when {
         vip -> 1

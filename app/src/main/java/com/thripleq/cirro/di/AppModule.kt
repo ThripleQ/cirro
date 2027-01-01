@@ -33,8 +33,8 @@ object AppModule {
         // Point libnetease's cookie jar at an app-private file on first use.
         // 路径从 [CookieStore] 来 —— 登出时要删**同一个**文件，两处各写死一串文件名
         // 迟早分叉（分叉的表现是「点了退出登录，刷新后还是登录态」）。
-        CirroNative.setCookieFile(cookies.file.absolutePath)
         return NetEaseGateway(openApiBridge, context.applicationContext)
+            .also { it.configure(cookies.file) }
     }
 
     @Provides

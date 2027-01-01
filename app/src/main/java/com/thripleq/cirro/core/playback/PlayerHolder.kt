@@ -36,7 +36,7 @@ interface PlaybackUrlSource {
      * 解析 song id 的签名音频 URL（附带**试听片段**信息，见 [PlayableUrl]）；
      * 不可播返回 null。运行在加载线程，需阻塞。
      */
-    fun resolve(songId: String): PlayableUrl?
+    fun resolve(songId: String, originalId: String = ""): PlayableUrl?
 
     /**
      * 该曲**已知**的试听信息；只查缓存，不发请求。主线程调用（切歌那一刻要立刻决定收尾方式）。
@@ -315,7 +315,11 @@ object PlayerHolder {
     fun refreshTrial(player: ExoPlayer, learn: Boolean = true) {
         val id = player.currentMediaItem?.mediaId
         player.applyTrial(id?.let { urlSource?.trialOf(it) })
-        if (learn && id != null && urlSource?.isTrialKnown(id) == false) learnTrial(id)
+        if (learn && id != null && urlSource?.isTrialKnown(id) == false) {
+            val orig = player.currentMediaItem?.localConfiguration?.uri
+                ?.let { PlaybackUrls.originalId(it) }.orEmpty()
+            learnTrial(id, orig)
+        }
     }
 
     /**
@@ -325,10 +329,12 @@ object PlayerHolder {
      * 自己的解析并发时，由 `PlaybackUrls.resolve` 的按曲锁合并成一次请求。结果只在
      * 「仍是当前曲」时才登记（同 [onResolved]），免得预加载的身份落到别的歌头上。
      */
-    private fun learnTrial(id: String) {
+    private fun learnTrial(id: String, originalId: String) {
         persistScope.launch {
             if (urlSource?.isTrialKnown(id) != false) return@launch
-            val playable = withContext(Dispatchers.IO) { urlSource?.resolve(id) } ?: return@launch
+            val playable = withContext(Dispatchers.IO) {
+                urlSource?.resolve(id, originalId)
+            } ?: return@launch
             applyResolved(id, playable)
         }
     }
@@ -672,7 +678,8 @@ object PlayerHolder {
             if (id == null) {
                 dataSpec
             } else {
-                val playable = urlSource?.resolve(id) ?: throw NoPlayableUrlException(id)
+                val original = PlaybackUrls.originalId(dataSpec.uri)
+                val playable = urlSource?.resolve(id, original) ?: throw NoPlayableUrlException(id)
                 // 试听身份只能在解析这一刻拿到（body 只在这一层出现过），转交给主线程登记。
                 onResolved(id, playable)
                 dataSpec.withUri(Uri.parse(playable.url))

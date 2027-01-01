@@ -139,7 +139,7 @@ class PlaybackLauncher @Inject constructor() {
 internal fun trackMediaItem(track: Track): MediaItem {
     val builder = MediaItem.Builder()
         .setMediaId(track.id)
-        .setUri(PlaybackUrls.uriFor(track.id))
+        .setUri(PlaybackUrls.uriFor(track.id, track.originalId))
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(track.name)
