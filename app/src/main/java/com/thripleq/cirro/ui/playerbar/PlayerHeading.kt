@@ -45,9 +45,6 @@ import androidx.compose.ui.unit.lerp
 import com.thripleq.cirro.core.model.RoamingMode
 import com.thripleq.cirro.ui.components.CirroPayBadge
 import com.thripleq.cirro.ui.components.rememberVipPayTag
-import com.thripleq.cirro.ui.components.CirroTrialBadge
-import com.thripleq.cirro.ui.components.LocalOwnedTracks
-import com.thripleq.cirro.ui.components.shouldShowTrialBadge
 import com.thripleq.cirro.ui.components.FadingMarqueeText
 import com.thripleq.cirro.ui.theme.CirroShape
 import com.thripleq.cirro.ui.theme.Motion
@@ -110,17 +107,6 @@ internal fun PlayerHeading(
         targetValue = if (actionsVisible) 1f else 0f,
         animationSpec = tween(ImmersiveExitMs, easing = Motion.Standard),
         label = "headingActions",
-    )
-    val ownedTracks = LocalOwnedTracks.current
-    val showTrialBadge = shouldShowTrialBadge(
-        hasTrial = state.trial != null,
-        fee = state.fee,
-        ownedInTrack = state.ownedInTrack,
-        songId = state.trackId,
-        albumId = state.albumId,
-        ownedSongs = ownedTracks.songs,
-        ownedAlbums = ownedTracks.albums,
-        hasVip = ownedTracks.hasVip,
     )
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -198,10 +184,6 @@ internal fun PlayerHeading(
                 // 顺序与列表行一致（VIP 永远第一枚）。两枚**同时出现**时信息才完整。
                 if (state.vip) {
                     CirroPayBadge(rememberVipPayTag())
-                    Spacer(Modifier.width(2.dp))
-                }
-                if (showTrialBadge) {
-                    CirroTrialBadge()
                     Spacer(Modifier.width(2.dp))
                 }
                 if (state.artist.isNotEmpty()) {

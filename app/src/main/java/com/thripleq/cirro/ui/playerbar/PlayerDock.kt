@@ -91,9 +91,6 @@ import com.thripleq.cirro.Profile
 import com.thripleq.cirro.core.playback.PlayerHolder
 import com.thripleq.cirro.ui.components.CirroPayBadge
 import com.thripleq.cirro.ui.components.rememberVipPayTag
-import com.thripleq.cirro.ui.components.CirroTrialBadge
-import com.thripleq.cirro.ui.components.LocalOwnedTracks
-import com.thripleq.cirro.ui.components.shouldShowTrialBadge
 import com.thripleq.cirro.ui.components.ShimmerImagePlaceholder
 import com.thripleq.cirro.ui.components.coverSizedUrl
 import com.thripleq.cirro.ui.components.swallowPointerInput
@@ -507,17 +504,6 @@ internal fun PlayerBarContent(
     player: Player,
 ) {
     val context = LocalContext.current
-    val ownedTracks = LocalOwnedTracks.current
-    val showTrialBadge = shouldShowTrialBadge(
-        hasTrial = playerState.trial != null,
-        fee = playerState.fee,
-        ownedInTrack = playerState.ownedInTrack,
-        songId = playerState.trackId,
-        albumId = playerState.albumId,
-        ownedSongs = ownedTracks.songs,
-        ownedAlbums = ownedTracks.albums,
-        hasVip = ownedTracks.hasVip,
-    )
     // 迷你条一拿到封面就按播放页的固定解码尺寸预取，展开播放页时命中内存缓存，
     // 避免冷加载时封面先闪 shimmer 占位再出现（需与 [CoverArt] 同一 data+size 才命中）。
     val prefetchPx = playerCoverDecodePx()
@@ -586,10 +572,6 @@ internal fun PlayerBarContent(
                 // 少了哪一枚都丢信息；VIP 排在前面，与列表行一致。
                 if (playerState.vip) {
                     CirroPayBadge(rememberVipPayTag())
-                    Spacer(Modifier.width(2.dp))
-                }
-                if (showTrialBadge) {
-                    CirroTrialBadge()
                     Spacer(Modifier.width(2.dp))
                 }
                 Text(

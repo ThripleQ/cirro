@@ -50,7 +50,7 @@ private fun onDarkSurface(): Boolean =
  * **行盒取 10sp、上下内缩为 0**（框高仍是 10dp，与截图等高）。早先写的是「行盒 8sp +
  * 上下各 1dp」，那套数字只在**拉丁大写**上成立：8sp 的字体的自然行高约 9.3dp，行盒只给
  * 8dp 时字形装不下、会被裁掉一点 —— 而 `VIP`/`PAY` 的墨迹才 5.7dp、又没有下伸部，裁掉的
- * 正好是它没墨的 leading，所以列表行一直看着正常。换成中文「试听」（[CirroTrialBadge]）
+ * 正好是它没墨的 leading，所以列表行一直看着正常。换成中文「试听」（原「试听」标已移除）
  * 就露了：CJK 墨迹约 0.88em = 7dp 且上下都占，被裁后整枚标看着像**被压扁**。
  * 行盒给到 10sp 后字形有余量，框高不变；改成默认行高（≈1.17em）框则会长到 11.4dp、高一头。
  *
@@ -72,7 +72,7 @@ fun CirroPayBadge(tag: PayTag, modifier: Modifier = Modifier) {
         letterSpacing = 0.5.sp,
         maxLines = 1,
         modifier = modifier
-            // 竖向不许被压 —— 理由与完整说明见 [CirroTrialBadge] 同名位置：徽标行是播放
+            // 竖向不许被压 —— 徽标行是播放
             // 卡片标题块里唯一能缩的东西，卡片档竖向只差几 dp 时，差额全压在它身上。
             .wrapContentHeight(unbounded = true)
             .border(1.dp, color, CirroShape.Badge)
